@@ -1,0 +1,5 @@
+{"status":"ok","message":{"DOI":"10.5555/DEMO.1","type":"journal-article","title":["Heat pumps &amp; <i>solar</i> collectors in cold climates"],
+"container-title":["Demo Journal of Energy"],"publisher":"Demo Press","volume":"12","issue":"3","page":"100-110",
+"author":[{"given":"Ahmet","family":"Yılmaz"},{"given":"Mehmet","family":"Kaya"},{"name":"Demo Consortium"}],
+"published-print":{"date-parts":[[2026,1]]},"published-online":{"date-parts":[[2025,11,20]]},"issued":{"date-parts":[[2025,11,20]]},
+"ISSN":["1234-5678","8765-4321"],"issn-type":[{"value":"8765-4321","type":"electronic"},{"value":"1234-5678","type":"print"}]}}

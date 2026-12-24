@@ -1,0 +1,5 @@
+{"id":"https://openalex.org/W100","doi":"https://doi.org/10.5555/demo.1","title":"Heat pumps & solar collectors in cold climates","type":"article","publication_year":2025,
+"biblio":{"volume":"12","issue":"3","first_page":"100","last_page":"110"},
+"authorships":[{"raw_author_name":"Ahmet Yılmaz","author":{"display_name":"Ahmet Yilmaz"}},{"raw_author_name":null,"author":{"display_name":"Mehmet Kaya"}}],
+"primary_location":{"landing_page_url":"https://doi.org/10.5555/demo.1","pdf_url":null,"source":{"id":"https://openalex.org/S1","display_name":"Demo Journal of Energy","issn_l":"1234-5678","issn":["1234-5678","8765-4321"],"type":"journal","host_organization_name":"Demo Press"}},
+"best_oa_location":{"pdf_url":"https://example.org/demo1.pdf"}}
