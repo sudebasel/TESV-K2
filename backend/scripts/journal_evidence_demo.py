@@ -49,7 +49,7 @@ def main() -> None:
     ap.add_argument("--homepage-url")
     ap.add_argument("--citing-title", help="YOL 1: atıf yapan çalışmanın başlığı (dergisi bulunup kanıtlanır)")
     ap.add_argument("--citing-doi", help="YOL 1: atıf yapan çalışmanın DOI'si")
-    ap.add_argument("--sources", default="wos,scopus,dergipark,site")
+    ap.add_argument("--sources", default="wos,scopus,dergipark,trdizin,site")
     ap.add_argument("--login", default="mjl,dergipark,wos", help="ORCID ile giriş yapılacak platformlar")
     ap.add_argument("--credentials-file")
     ap.add_argument("--delete-credentials", action="store_true")

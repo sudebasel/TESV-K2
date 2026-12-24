@@ -24,3 +24,4 @@ class CitationReport:
     result_count: int | None
     applied_filters: list[str] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
+    extra_pages: list[Path] = field(default_factory=list)  # liste birden fazla sayfaysa 2. ve sonraki görüntüler

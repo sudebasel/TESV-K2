@@ -134,7 +134,7 @@ export interface EvidenceShot {
 }
 
 export interface SourceResult {
-  source: "wos" | "scopus" | "dergipark" | "site";
+  source: "wos" | "scopus" | "dergipark" | "trdizin" | "site";
   name: string;
   status: "found" | "not_found" | "guided" | "error" | "skipped";
   detail: string;
@@ -190,8 +190,8 @@ export const api = {
   dbLogout: (db: DbKey) => request<DbStatus>(`/api/db-session/${db}/logout`, { method: "POST" }),
   orcidLogin: (body: { email: string; password: string; authorize: boolean; databases?: DbKey[] }) =>
     request<{ results: LoginResult[] }>("/api/db-session/orcid-login", { method: "POST", body: JSON.stringify(body) }),
-  institutionLogin: (body: { email: string; password: string }) =>
-    request<LoginResult>("/api/db-session/scopus/institution-login", { method: "POST", body: JSON.stringify(body) }),
+  institutionLogin: ({ db, ...body }: { db: "scopus" | "wos"; email: string; password: string }) =>
+    request<LoginResult>(`/api/db-session/${db}/institution-login`, { method: "POST", body: JSON.stringify(body) }),
   journalEvidence: (body: JournalQuery) =>
     request<JournalEvidenceReport>("/api/journal-evidence", { method: "POST", body: JSON.stringify(body) }),
 };

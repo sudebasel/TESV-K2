@@ -10,7 +10,7 @@ class JournalQuery(BaseModel):
     homepage_url: str | None = Field(None, description="Biliniyorsa dergi web sitesi (DergiPark dışı)")
     data_year: int | None = Field(None, description="Teşvik veri yılı: 5 yıl kuralı bu yıla göre hesaplanır")
     # site: dergi web sitesi - yalnızca dergi DergiPark'ta bulunamazsa çalışır
-    sources: list[str] = Field(default_factory=lambda: ["wos", "scopus", "dergipark", "site"])
+    sources: list[str] = Field(default_factory=lambda: ["wos", "scopus", "dergipark", "trdizin", "site"])
 
     @property
     def issns(self) -> list[str]:

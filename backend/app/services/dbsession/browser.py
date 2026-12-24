@@ -106,6 +106,11 @@ DATABASES = {
 CITATION_DATABASES = tuple(k for k, db in DATABASES.items() if db.citation_source)
 
 
+# Oturum yoklamasında açılan sayfa (giriş sayfasını açmak oturum açıkken de "giriş yok" gibi görünebilir)
+PROBE_URLS = {"mjl": "https://mjl.clarivate.com/home", "dergipark": "https://dergipark.org.tr/tr/user/panel"}
+UNVERIFIED = "Erişim otomatik doğrulanamadı. Giriş yaptıysanız 'Girişi yaptım' ile onaylayın."
+
+
 class DbLoginRequired(RuntimeError):
     """WoS/Scopus girişi doğrulanmadan oturum gerektiren işlem başlatıldı."""
 
@@ -277,7 +282,7 @@ def evaluate_access(page: Page, db: Database) -> tuple[bool, str | None, str]:
         return True, "full", "Giriş doğrulandı."
     if any(re.search(re.escape(p), text, re.I) for p in db.granted_patterns):
         return True, "full", "Erişim doğrulandı."
-    return False, None, "Erişim otomatik doğrulanamadı. Giriş yaptıysanız 'Girişi yaptım' ile onaylayın."
+    return False, None, UNVERIFIED
 
 
 def check_page(page: Page, db_key: str, method: str = "auto") -> dict:
@@ -294,6 +299,53 @@ def check_login(db_key: str) -> dict:
         if page is None:
             return save_status(db_key, False, "auto", "Giriş sayfası açık değil.", None)
         return check_page(page, db_key)
+
+
+def probe_session(db_key: str) -> dict:
+    """Oturumu geçici bir sekmede sitenin ana sayfasını YENİDEN açarak yoklar.
+
+    Açık duran sekmenin metni oturum düştükten sonra da eski ("giriş yapılmış") görünür; kullanıcının sekmesini
+    yenilemek ise elle uyguladığı filtreleri siler. Geçici sekme aynı çerezleri kullanır, ikisini de önler.
+    """
+    db = DATABASES[db_key]
+    previous = get_status(db_key)
+    with shared_context() as ctx:
+        page = ctx.new_page()
+        try:
+            page.goto(PROBE_URLS.get(db_key, db.login_url), wait_until="domcontentloaded", timeout=60_000)
+            try:
+                page.wait_for_load_state("networkidle", timeout=20_000)
+            except PlaywrightTimeoutError:
+                pass  # sürekli istek atan sayfalar
+            time.sleep(2)
+            ok, access, detail = evaluate_access(page, db)
+            url = page.url
+        finally:
+            page.close()
+    if not ok and detail == UNVERIFIED and previous["logged_in"] and previous["method"] == "manual":
+        return previous  # erişim yok göstergesi de yok: kullanıcının elle verdiği onay geçerliliğini korur
+    return save_status(db_key, ok, previous["method"] or "auto", detail, url, access)
+
+
+def ensure_fresh_session(db_key: str) -> dict:
+    """İş başlamadan önce oturumun hâlâ geçerli olduğunu CANLI doğrular (Redis'teki eski duruma güvenmez).
+
+    Süre dolmuş, çıkış yapılmış ya da (WoS/Scopus için) kurum aboneliği kaybolmuşsa ``DbLoginRequired``
+    fırlatılır; arayüz bunu 409 + "tekrar giriş yapın" olarak gösterir.
+    """
+    db = DATABASES[db_key]
+    status = probe_session(db_key)
+    if not status["logged_in"]:
+        raise DbLoginRequired(
+            f"{db.name} oturumu geçerli değil ({status.get('detail') or 'giriş bulunamadı'}). "
+            "Lütfen gömülü tarayıcıdan tekrar giriş yapın."
+        )
+    if db.citation_source and status.get("access") == "limited":
+        raise DbLoginRequired(
+            f"{db.name} oturumu açık ancak kurum aboneliği görünmüyor. Atıf raporu için kampüs ağı/VPN "
+            "ya da kurum girişiyle tam erişim sağlayın."
+        )
+    return status
 
 
 def confirm_login(db_key: str) -> dict:
@@ -333,7 +385,10 @@ def capture_current(db_key: str, out_png: Path, label: str, full_page: bool = Tr
         page = find_page(ctx, DATABASES[db_key])
         if page is None:
             raise DbLoginRequired(f"Tarayıcıda {DATABASES[db_key].name} sayfası açık değil.")
-        page.wait_for_load_state("networkidle", timeout=30_000)
+        try:
+            page.wait_for_load_state("networkidle", timeout=20_000)
+        except PlaywrightTimeoutError:
+            pass  # WoS/Scopus arka planda sürekli istek atabilir; ekran yine de kaydedilir
         time.sleep(0.5)
         page.screenshot(path=str(out_png), full_page=full_page)
         url = page.url

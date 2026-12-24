@@ -9,6 +9,7 @@ from datetime import datetime
 from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
+from PIL.PngImagePlugin import PngInfo
 from playwright.sync_api import Page, sync_playwright
 
 FONT_PATH = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
@@ -64,12 +65,16 @@ def _wrap(text: str, font: ImageFont.FreeTypeFont, max_width: float) -> list[str
     return lines + [current] if current else lines
 
 
-def stamp_header(png_path: Path, url: str, label: str) -> None:
-    """Görüntünün üstüne kırmızı açıklama + URL (tamamı, gerekirse çok satır) + tarih şeridi ekler."""
+def stamp_header(png_path: Path, url: str, label: str, taken_at: str | None = None) -> None:
+    """Görüntünün üstüne kırmızı açıklama + URL (tamamı, gerekirse çok satır) + tarih şeridi ekler.
+
+    Şerit yüksekliği, URL ve tarih PNG üst verisine de yazılır; böylece ``relabel`` açıklamayı değiştirebilir.
+    """
+    taken_at = taken_at or f"{datetime.now():%d.%m.%Y %H:%M}"
     img = Image.open(png_path).convert("RGB")
     font = ImageFont.truetype(FONT_PATH, 18)
     small = ImageFont.truetype(FONT_PATH, 14)
-    url_lines = _wrap(f"{url}    ({datetime.now():%d.%m.%Y %H:%M})", small, img.width - 24)
+    url_lines = _wrap(f"{url}    ({taken_at})", small, img.width - 24)
     band_h = 38 + 18 * len(url_lines) + 8
     out = Image.new("RGB", (img.width, img.height + band_h), "white")
     out.paste(img, (0, band_h))
@@ -78,7 +83,23 @@ def stamp_header(png_path: Path, url: str, label: str) -> None:
     for i, line in enumerate(url_lines):
         draw.text((12, 38 + 18 * i), line, fill=(40, 40, 40), font=small)
     draw.line([(0, band_h - 1), (img.width, band_h - 1)], fill=(200, 200, 200), width=1)
-    out.save(png_path)
+    meta = PngInfo()
+    for key, value in {"ev_band": str(band_h), "ev_url": url, "ev_taken_at": taken_at}.items():
+        meta.add_itxt(key, value)
+    out.save(png_path, pnginfo=meta)
+
+
+def relabel(src_png: Path, out_png: Path, label: str) -> Path:
+    """Damgalı bir görüntünün kopyasını, URL ve ÇEKİM TARİHİ aynı kalarak yeni açıklamayla üretir."""
+    with Image.open(src_png) as img:
+        info = dict(img.info)
+        if "ev_band" not in info:
+            raise ValueError(f"Damga bilgisi olmayan görüntü: {src_png.name}")
+        body = img.convert("RGB").crop((0, int(info["ev_band"]), img.width, img.height))
+    out_png.parent.mkdir(parents=True, exist_ok=True)
+    body.save(out_png)
+    stamp_header(out_png, info["ev_url"], label, info["ev_taken_at"])
+    return out_png
 
 
 def capture(url: str, out_png: Path, terms: list[str], label: str, full_page: bool = False) -> int:

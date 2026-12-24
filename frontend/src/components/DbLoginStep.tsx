@@ -249,11 +249,12 @@ function OrcidLoginForm({ onDone, onNeedsBrowser }: { onDone: () => void; onNeed
 }
 
 function InstitutionLoginForm({ onDone, onNeedsBrowser }: { onDone: () => void; onNeedsBrowser: (db: DbKey) => void }) {
+  const [db, setDb] = useState<"scopus" | "wos">("scopus");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const login = useMutation({
     mutationFn: api.institutionLogin,
-    onSuccess: (r) => NEEDS_BROWSER.includes(r.outcome) && onNeedsBrowser("scopus"),
+    onSuccess: (r) => NEEDS_BROWSER.includes(r.outcome) && onNeedsBrowser(r.database),
     onSettled: () => {
       setPassword("");
       onDone();
@@ -264,14 +265,23 @@ function InstitutionLoginForm({ onDone, onNeedsBrowser }: { onDone: () => void; 
     <form
       onSubmit={(e) => {
         e.preventDefault();
-        login.mutate({ email, password });
+        login.mutate({ db, email, password });
       }}
       className="rounded-xl border-2 border-orange-200 bg-orange-50/40 p-4"
     >
       <div className="flex items-center gap-2 font-semibold text-slate-900">
-        <Building2 size={18} className="text-orange-600" /> Kurum girişi <span className="text-xs font-normal text-slate-500">· Scopus</span>
+        <Building2 size={18} className="text-orange-600" /> Kurum girişi
       </div>
       <div className="mt-3 space-y-2">
+        <select
+          className={inputCls}
+          aria-label="Veri tabanı"
+          value={db}
+          onChange={(e) => setDb(e.target.value as "scopus" | "wos")}
+        >
+          <option value="scopus">Scopus</option>
+          <option value="wos">Web of Science</option>
+        </select>
         <input
           className={inputCls}
           type="email"
@@ -291,7 +301,9 @@ function InstitutionLoginForm({ onDone, onNeedsBrowser }: { onDone: () => void; 
           required
         />
         <p className="text-xs text-slate-500">
-          Elsevier, e-posta alan adınızdan üniversitenizi tanır ve sizi kurum kimlik sunucusuna yönlendirir.
+          {db === "scopus"
+            ? "Elsevier, e-posta alan adınızdan üniversitenizi tanır ve sizi kurum kimlik sunucusuna yönlendirir."
+            : "Clarivate, YETKİM üzerinden sizi üniversitenizin kimlik sunucusuna yönlendirir."}
         </p>
       </div>
       <button
@@ -299,7 +311,7 @@ function InstitutionLoginForm({ onDone, onNeedsBrowser }: { onDone: () => void; 
         className="mt-3 flex w-full items-center justify-center gap-2 rounded-lg bg-orange-600 px-3 py-2 text-sm font-semibold text-white hover:bg-orange-700 disabled:opacity-60"
       >
         {login.isPending ? <Loader2 size={16} className="animate-spin" /> : <LogIn size={16} />}
-        {login.isPending ? "Giriş yapılıyor..." : "Scopus'a kurum hesabıyla giriş"}
+        {login.isPending ? "Giriş yapılıyor..." : `${db === "scopus" ? "Scopus'a" : "Web of Science'a"} kurum hesabıyla giriş`}
       </button>
       {login.error && <p className="mt-2 text-sm text-rose-700">{(login.error as Error).message}</p>}
       {login.data && <ResultList results={[login.data]} onNeedsBrowser={onNeedsBrowser} />}

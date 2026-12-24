@@ -92,10 +92,16 @@ def detect_challenge(page: Page) -> bool:
 
 # --------------------------------------------------------------------------- metin yardımcıları
 def fold(text: str) -> str:
-    """Büyük/küçük harf ve Türkçe karakterden bağımsız karşılaştırma: 'Dizinler' == 'DİZİNLER' == 'dizinler'."""
+    """Büyük/küçük harf ve Türkçe karakterden bağımsız karşılaştırma: 'Dizinler' == 'DİZİNLER' == 'dizinler'.
+
+    Dergi adlarında "&" ile "and" birbirinin yerine kullanılır ("Information Processing & Management"
+    Scopus'ta "Information Processing and Management" olarak geçer); bu yüzden "&" -> " and " çevrilir.
+    """
+    text = text.replace("&", " and ")
     text = text.replace("İ", "i").replace("I", "ı").lower()
     text = text.replace("ı", "i")
-    return "".join(c for c in unicodedata.normalize("NFKD", text) if not unicodedata.combining(c)).strip()
+    text = "".join(c for c in unicodedata.normalize("NFKD", text) if not unicodedata.combining(c))
+    return " ".join(text.split())
 
 
 def labeled_value(text: str, labels: list[str]) -> str | None:
@@ -111,6 +117,27 @@ def labeled_value(text: str, labels: list[str]) -> str | None:
         if value:
             return value
     return None
+
+
+def issn_key(value: str | None) -> str:
+    """'1300-0527' / '13000527' / '1300-052x' -> karşılaştırılabilir biçim; ISSN değilse ''."""
+    key = re.sub(r"[^0-9Xx]", "", value or "").upper()
+    return key if len(key) == 8 else ""
+
+
+def year_ranges(text: str | None) -> list[tuple[int, int | None]]:
+    """Kapsam metnindeki TÜM yıl aralıkları; bitişi açık olan (günümüz) aralığın sonu None'dır.
+
+    'from 1996 to 2004, from 2018 to Present' -> [(1996, 2004), (2018, None)]; '2010, 2013-2015' -> [(2010, 2010), ...]
+    """
+    year = r"(?:19|20)\d{2}"
+    pattern = rf"\b({year})\b(?:\s*(?:-|–|to)\s*(\b{year}\b|present|günümüz))?"
+    return [(int(a), int(a) if not b else int(b) if b.isdigit() else None)
+            for a, b in re.findall(pattern, text or "", re.I)]
+
+
+def in_ranges(year: int, ranges: list[tuple[int, int | None]]) -> bool:
+    return any(start <= year and (end is None or year <= end) for start, end in ranges)
 
 
 def find_link(page: Page, keywords: list[str], must_contain: str | None = None) -> str | None:
@@ -220,12 +247,12 @@ _MARKED_SPAN_JS = """
 
 
 def snap(page: Page, out_png: Path, data_dir: Path, label: str, evidence: str, terms: list[str],
-         full_page: bool = False, max_height: int = 4_500, margin: int = 220) -> Shot:
+         full_page: bool = False, max_height: int = 4_500, margin: int = 220, url: str | None = None) -> Shot:
     """İşaretle -> ekran görüntüsü -> URL/tarih/etiket damgası.
 
     full_page=False: ilk terimin vurgusuna kaydırılmış ekran görüntüsü.
     full_page=True : sayfanın TÜM işaretli bölgesi (en üst - en alt vurgu, + pay) tek görüntüde; vurgu
-                     yoksa sayfanın üstü. Yapışkan başlıklar içeriğe binmesin diye önce başa kaydırılır.
+                     yoksa sayfanın üstü (url: site adres çubuğundan arama parametresini siliyorsa açılan adres). Yapışkan başlıklar içeriğe binmesin diye önce başa kaydırılır.
     """
     dismiss_overlays(page)
     found = mark(page, terms)
@@ -242,6 +269,7 @@ def snap(page: Page, out_png: Path, data_dir: Path, label: str, evidence: str, t
         page.screenshot(path=str(out_png), full_page=True, clip={"x": 0, "y": top, "width": width, "height": height})
     else:
         page.screenshot(path=str(out_png))
-    stamp_header(out_png, page.url, label)
-    return Shot(file=str(out_png.relative_to(data_dir)), label=label, url=page.url, evidence=evidence,
+    url = url or page.url
+    stamp_header(out_png, url, label)
+    return Shot(file=str(out_png.relative_to(data_dir)), label=label, url=url, evidence=evidence,
                 highlighted=found)
