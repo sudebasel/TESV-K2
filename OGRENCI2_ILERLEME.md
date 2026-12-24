@@ -80,14 +80,23 @@ Orijinal `.md` dosyalarında, `schemas.py`, `rules.py` ve `years.py` dosyaların
 
 ## 5. Sonraki yapılacaklar
 
-**Öğrenci 2 (kurum hesabı gerekir):**
+**Öğrenci 3'e devredilen işler** (Öğrenci 2'den kalanlar; Öğrenci 3 kendi görevlerini bitirdikten sonra yapar).
+Kurum hesabı gerekir: girişi akademisyen hocamız kendisi yapar; şifre kimseyle paylaşılmaz, dosyaya ya da repoya yazılmaz.
+
 1. İmajı yenileyin (kombu için): `docker compose up -d --build`
 2. Arayüzde 4. adımda WoS ve Scopus'a kurum girişi yapın; ikisinde de "Erişim doğrulandı." görünmeli.
 3. `docker compose exec backend python scripts/try_scopus.py --doi <DOI> --author "<Ad Soyad>" --year 2026`
    — 0 atıflı, bildiri atıflı, kendine atıflı ve 10'dan fazla atıflı yayınlarla; ayrıca kılavuz s.13 örneğiyle.
 4. `docker compose exec backend python scripts/try_wos.py --doi <DOI> --author "<Ad Soyad>" --year 2026 --index SCIE`
    — görüntüyü kılavuz s.11 ile karşılaştırın. Seçici tutmazsa `wos.py` / `scopus.py` başındaki sabitleri düzeltin.
-5. PR açın; inceleyen Öğrenci 3.
+5. Gerçek sayfada "Erişim doğrulandı." yanlış çıkarsa `browser.py` içindeki `DATABASES` kalıplarını düzeltin (madde 1).
+6. Gerçek sayfa taklit sayfadan farklı çıkarsa düzeltmeyle birlikte `backend/tests/test_dbsession_reports.py` testini güncelleyin.
+7. Sonuçları bu dosyaya yazın; bölüm 1'deki 🟡 maddeleri (1, 2, 3) doğrulandıkça ✅ yapın.
+
+Bu işler için Öğrenci 3 kendi dalında çalışır ve ayrı PR açar.
+
+**Öğrenci 2'de kalanlar:** bu dalın PR'ını onaydan sonra birleştirmek ve Öğrenci 3'ün PR'larını incelemek (`GOREV_DAGILIMI.md` 7.3;
+kimse kendi PR'ını onaylayamaz).
 
 **Öğrenci 4 için:**
 - `capture_evidence(item, out_dir, journal=..., data_year=..., cited=..., applicant_name=...)`; WoS/Scopus raporunda
