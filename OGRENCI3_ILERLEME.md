@@ -1,0 +1,73 @@
+# Öğrenci 3 — İlerleme Notları
+
+Dal: `ogrenci3/pdf-ve-dergi-sitesi` · Son güncelleme: 24.12.2026 · Görev tanımı: `GOREV_DAGILIMI.md` bölüm 8
+
+Durum: ✅ tamam ve denendi · 🟡 kod hazır, bir kısmı denenemedi · ⛔ kurum girişi bekliyor
+
+## 1. Öğrenci 3 görevleri
+
+| Madde | Durum | Dosya | Nasıl denendi |
+|---|---|---|---|
+| 0 Ortam | ✅ | – | Smoke test 10/10 |
+| 1 Test PDF'leri | ✅ | `backend/tests/fixtures/pdf/` | 6 açık erişimli makale (kırpılmış; lisanslar `KAYNAKLAR.txt`) + kurgusal Türkçe dergi makalesi + onun taranmış hâli |
+| 2 PDF indirme | 🟡 | `services/pdf/fetch.py` | PLOS, Copernicus, DergiPark'tan canlı indirildi. Kurum oturumuyla indirme denenmedi (giriş gerekir) |
+| 3 OCR | ✅ | `services/pdf/ocr.py` | 2 sayfalık Türkçe tarama 7 sn; OCR sonrası kaynakça girdisi bulunuyor |
+| 4 İlk sayfa | ✅ | `services/pdf/highlight.py` | 12 gerçek makalede yıl ve yazar 12/12 |
+| 5 Kaynakçada atıf | 🟡 | `services/pdf/references.py` | 9 makale, 439/439 girdi doğru (Crossref listesiyle). GROBID yolu yalnızca örnek yanıtla test edildi, canlı servisle denenmedi |
+| 6 Atıf PDF'i | ✅ | `references.process_citation` | Gerçek PLOS makalesiyle uçtan uca |
+| 7 Dergi sitesi | 🟡 | `journal/site.py`, `journal_evidence/{journal_site,countries,book,dergipark}.py` | Aşağıda |
+| 8 Birleştirme, ZIP | ✅ | `services/pdf/assemble.py` | Bir makale + bir atıf kaydı uçtan uca |
+| 9 Testler | ✅ | `tests/test_pdf_*.py`, `tests/test_journal_site.py` | Tüm paket geçiyor, `ruff` temiz |
+
+### Dergi sitesi ölçümleri (madde 7)
+- **Yabancı kurul üyesi:** 16 DergiPark dergisinin (15 farklı dergi, biri iki dilde) ülkesi yazan 685 üyesinde 685 doğru
+  (109 yabancı). Ülkesi yazmayan 2 yabancı üye de kurum adından doğru bulundu. Kurallar bu sayfalara bakılarak
+  düzeltildi; yeni dergilerde oran daha düşük olabilir.
+- **Kanıt görüntüleri:** GUJS (DergiPark) ve IJEETC (kendi sitesi) için kuruluş yılı, kurul ve ikisinin birleşimi üretildi.
+  ACP ve IJRER'de kurul bulundu; ACP'de kuruluş yılı, IJRER'de dizin sayfası bulunamadı.
+- **PLOS ONE:** hiçbir sayfa otomatik bulunamadı; program bunu söyler, kullanıcı gömülü tarayıcıda tamamlar.
+- **Kitap:** Taylor & Francis (ISBN'li) ve IntechOpen (ISBN sayfada yok, not düşülür) çalıştı. Springer bu ağa HTTP 503
+  döndürdü, Wiley insan doğrulaması istedi, Open Library'ye bu ağdan bağlanılamadı: bu durumlarda elle eklenir.
+
+## 2. Yol boyunca bulunup düzeltilen hatalar
+- DergiPark araması ilk sonucu, dergi adına bakmadan kabul ediyordu: **yanlış derginin kanıtı** alınabiliyordu. Artık
+  ISSN ya da ad tutmazsa kullanılmıyor.
+- `requirements.txt`: `ocrmypdf` ile yeni `pikepdf` (10+) uyumsuz, OCR çöküyordu → `pikepdf==9.4.2` sabitlendi.
+- Makale başlığındaki "since 1978" derginin kuruluş yılı sanılıyordu.
+- Yayıncının hata sayfası (HTTP 503) kanıt diye çekilebiliyordu.
+- İçeriği görünen sayfadaki görünmez reCAPTCHA, "doğrulama gerekli" sanılıyordu. Gerçek doğrulama yine geçilmez.
+- Ortak dosyalarda küçük değişiklik (Öğrenci 2 incelesin): `adaptive.find_link` gizli menüleri de okur;
+  `collector.guide_requirements` dergi sitesindeki dizin listesini de sayar.
+
+## 3. Öğrenci 2'den devredilenler (`OGRENCI2_ILERLEME.md` bölüm 5)
+
+| İş | Durum |
+|---|---|
+| 1 İmajı yenileme (kombu) | 🟡 `kombu==5.4.2` ve `pikepdf==9.4.2` ile worker çalışıyor (ping OK), `pip check` temiz. Dockerfile ile sıfırdan derleme sürüyor, sonucu henüz yok |
+| 2 WoS/Scopus kurum girişi | ⛔ Girişi akademisyen hocamız kendisi yapmalı |
+| 3 `try_scopus.py`, 4 `try_wos.py` | ⛔ Giriş bekliyor. Girişsiz çalıştırıldı: ikisi de "OTURUM GEREKLİ" diyor, yanlış onay vermiyor |
+| 5 `DATABASES` kalıpları, 6 rapor testleri | ⛔ Gerçek sayfa görülmeden değiştirilmedi |
+| 7 Sonuçları yazma | Orijinal .md dosyalarına dokunulmadığı için buraya yazıldı |
+
+## 4. Sonraki yapılacaklar
+1. Hoca giriş yapınca: `docker compose up -d --build` → arayüz 4. adımda WoS ve Scopus girişi → `try_scopus.py`, `try_wos.py`
+   (komutlar `OGRENCI2_ILERLEME.md` bölüm 5). Görüntüleri kılavuz s.11 ve s.13 ile karşılaştırın.
+2. Aynı oturumla abonelik gerektiren bir makalede `download_pdf` denenmeli.
+3. PR açılıp Öğrenci 2'ye inceletilmeli.
+
+## 5. Öğrenci 4 için kullanım
+
+```python
+pdf = ensure_text_layer(download_pdf(work.pdf_url, hedef))     # PdfUnavailableError -> "PDF'i elle yükleyin"
+capture_pdf_evidence(item, pdf, klasor, year=..., author_name=...)   # hocanın makalesinin ilk sayfası
+capture_pdf_evidence(item, pdf, klasor, cited=atif_alan_yayin)       # kaynakça sayfası (ReferenceNotFoundError)
+capture_journal_evidence(item, klasor, journal=..., data_year=...)   # kuruluş yılı / yayın kurulu
+capture_journal_evidence(item, klasor, work=atif_yapan_kitap)        # uluslararası kitap
+build_record_pdf(plan, record_path(data_dir, scholar_id, yil, sira, yayin, atif_alan))   # MissingEvidenceError
+build_zip(output_dir(data_dir, scholar_id, yil))
+```
+
+- Fonksiyonlar `item.file_path`, `item.done`, `item.note` alanlarını doldurur. `note` doluysa arayüzde gösterin.
+- `GuidedStepRequired`: otomatik alınamadı, kullanıcı gömülü tarayıcıda tamamlar.
+- Dergi taraması ilk seferde 40 sn civarı sürer, sonra 30 gün Redis'ten gelir. Celery işinde çalıştırın.
+- INDEX_SCREENSHOT ve DATABASE_CITATION_REPORT için `index.resolver.capture_evidence` (Öğrenci 2).

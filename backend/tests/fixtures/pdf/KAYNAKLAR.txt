@@ -1,0 +1,14 @@
+Test PDF'leri - kaynak ve lisans
+================================
+Açık erişimli makalelerden yalnızca ilk sayfa ve kaynakça sayfaları alınmış, büyük görseller ve üst veriler
+çıkarılmıştır (değişiklik bildirimi, CC BY 4.0 madde 3). Yalnızca düzen/metin testlerinde kullanılır.
+
+elsevier.pdf    H. Ashraf vd., Heliyon 8 (2022) e12577, doi:10.1016/j.heliyon.2022.e12577 - CC BY
+ieee.pdf        M. A. Hossain vd., IEEE Access 9 (2021), doi:10.1109/ACCESS.2021.3133417 - CC BY 4.0
+springer.pdf    D. Ferro-Costas vd., J. Cheminform. 13 (2021), doi:10.1186/s13321-021-00578-0 - CC BY 4.0
+copernicus.pdf  X. Ma vd., Atmos. Chem. Phys. 21 (2021), doi:10.5194/acp-21-1-2021 - CC BY 4.0
+frontiers.pdf   W. Hao vd., Front. Energy Res. 10 (2022), doi:10.3389/fenrg.2022.927048 - CC BY
+plos.pdf        S. Rajaraman vd., PLoS ONE 17 (2022), doi:10.1371/journal.pone.0262838 - CC0
+
+dergipark_kurgusal.pdf, taranmis_kurgusal.pdf
+    tests/make_pdf_fixtures.py ile üretilir; kişi, dergi ve yayınlar KURGUSALDIR (Türkçe düzen ve OCR testi).

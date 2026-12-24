@@ -28,6 +28,7 @@ pymupdf==1.25.1               # metin arama, highlight, etiket, sayfa kesme/birl
 pypdf==5.1.0                  # yardımcı PDF işlemleri
 img2pdf==0.5.1                # ekran görüntüsü (PNG) -> kayıpsız PDF sayfası
 ocrmypdf==16.7.0              # taranmış PDF'lere metin katmanı ekleme
+pikepdf==9.4.2                # ocrmypdf sürüm sabitlemez; pikepdf 10+ ile OCR "Pdf.check" hatası verip çöker
 pytesseract==0.3.13
 pillow==11.0.0                # ekran görüntüsüne URL/tarih damgası
 

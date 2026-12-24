@@ -23,6 +23,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 from playwright.sync_api import Page
+from rapidfuzz import fuzz
 
 from app.services.dbsession.common import GuidedStepRequired
 from app.services.journal_evidence.adaptive import (
@@ -30,10 +31,12 @@ from app.services.journal_evidence.adaptive import (
     dismiss_overlays,
     find_link,
     fold,
+    issn_key,
     labeled_value,
     settle,
     snap,
 )
+from app.services.journal_evidence.countries import country_line
 from app.services.journal_evidence.crossref import publisher_links
 from app.services.journal_evidence.models import JournalQuery, ShotOut, SourceResult
 
@@ -51,11 +54,17 @@ INDEX_PAGE_SKIP = ("dizinler", "indexes", "atif dizinleri", "citation indexes", 
                    "dizin durumu", "index status", "son guncelleme", "last update")
 ROLE_RE = re.compile(r"(editor|editör|board|kurul|reviewer|hakem|danışma|advisory)", re.I)
 ACADEMIC_TITLE = re.compile(
-    r"^(Prof\.|Assoc\.|Asst\.|Assist\.|Dr\.|Doç\.|Doc\.|Dr\. Öğr|Öğr\.|Arş\.|Res\.|Lect\.|Lecturer|Professor)", re.I)
+    r"^(Prof\.|Assoc\.|Asst\.|Assist\.|Dr\.|Doç\.|Doc\.|Dr\. Öğr|Öğr\.|Arş\.|Res\.|Lect\.|Lecturer|Professor|Instructor|Okutman|"
+    r"Doktora|Doctoral|Ph\.?D(?!\.? in\b)|Öğretim|Araştırma|Uzman)", re.I)
+# Ülkesi yazmayan üyede kurum satırı gerçekten kurum mu? (bölüm başlığı "Technical Assistants" ya da fotoğraf yerine
+# basılan "JK" baş harfleri kurum sanılıp yabancı diye işaretlenmesin)
+INSTITUTION = re.compile(
+    r"univ|instit|enstit|college|school|academ|akadem|hospital|hastane|cent(er|re)|laborator|polyte|politec|facult|"
+    r"fakult|research|foundation|ministr|council|corporation|company|department|\b(ltd|inc|gmbh|cnrs|csic)\b", re.I)
 # Türkiye'deki kurum göstergeleri (katlanmış/fold biçim). Listede olmayan kurumlar "yabancı aday" sayılır ve
 # rapora "kontrol edin" notuyla yazılır; son karar kullanıcıdadır.
 TR_MARKERS = (
-    "turkey", "turkiye", "universitesi", "fakultesi", "hastanesi", "bakanligi", "ankara", "istanbul", "izmir",
+    "turkey", "turkiye", "turkish", "universitesi", "fakultesi", "hastanesi", "bakanligi", "ankara", "istanbul", "izmir",
     "inonu", "gazi", "hacettepe", "ege ", "ataturk", "selcuk", "erciyes", "cukurova", "dokuz eylul", "pamukkale",
     "akdeniz", "uludag", "ondokuz mayis", "karadeniz", "middle east technical", "orta dogu", "bogazici", "yildiz",
     "marmara", "koc ", "sabanci", "bilkent", "baskent", "firat", "dicle", "harran", "mersin", "gaziantep",
@@ -92,6 +101,14 @@ def slug_from_crossref(page: Page, links: list[str]) -> str | None:
         if slug := slug_from_url(page.url):
             return slug
     return None
+
+
+def same_journal(q: JournalQuery, title: str | None, issns: list[str | None]) -> bool:
+    """Arama sonucu aranan dergi mi? Arama benzer adlı dergileri de listeler; yanlış derginin kanıtı kullanılamaz."""
+    wanted, seen = {issn_key(i) for i in q.issns} - {""}, {issn_key(i) for i in issns} - {""}
+    if wanted and seen:
+        return bool(wanted & seen)
+    return bool(q.title and title) and fuzz.ratio(fold(q.title), fold(title)) >= 92
 
 
 def slug_from_search(page: Page, term: str) -> str | None:
@@ -149,7 +166,11 @@ def is_turkish_affiliation(affiliation: str) -> bool:
 
 
 def parse_board(text: str) -> list[dict]:
-    """Kurul üyeleri: [{'name', 'affiliation', 'role', 'foreign'}]. Kart yapısı: ünvanlı ad -> kurum satırı."""
+    """Kurul üyeleri: [{'name', 'affiliation', 'role', 'country', 'foreign'}].
+
+    Kart yapısı: ünvanlı ad -> kurum (boş olabilir) -> ülke (boş olabilir). Ülke yazıyorsa kararı o verir; yazmıyorsa
+    kurum adından tahmin edilir. 16 DergiPark dergisinde kurum adı tek başına 75 yabancı üyenin 7'sini kaçırıyordu.
+    """
     lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
     def is_role(line: str) -> bool:
         return bool(ROLE_RE.search(line)) and len(line) < 70 and not ACADEMIC_TITLE.match(line)
@@ -159,12 +180,30 @@ def parse_board(text: str) -> list[dict]:
         if is_role(ln):
             role = ln
             continue
-        if ACADEMIC_TITLE.match(ln) and i + 1 < len(lines):
-            aff = lines[i + 1]
-            if ACADEMIC_TITLE.match(aff) or is_role(aff) or len(aff) > 160:
-                continue  # kurum bilgisi girilmemiş üye
-            members.append({"name": ln, "affiliation": aff, "role": role,
-                            "foreign": not is_turkish_affiliation(aff)})
+        if len(ln) > 90 or re.search(r"\d{4}", ln):
+            continue  # kartın altındaki özgeçmiş cümlesi ("Prof. X studied physics at ... (1974-1979)")
+        if not ACADEMIC_TITLE.match(ln):
+            # Ünvansız üye: ad -> kurum -> ülke dizilimi yeterli kanıttır
+            untitled = i + 2 < len(lines) and country_line(lines[i + 2]) is not None and country_line(ln) is None \
+                and not ACADEMIC_TITLE.match(lines[i + 1]) and country_line(lines[i + 1]) is None
+            if not untitled or (i and ACADEMIC_TITLE.match(lines[i - 1])):
+                continue
+        affiliation, country, foreign = None, None, None
+        for nxt in lines[i + 1:i + 3]:
+            if ACADEMIC_TITLE.match(nxt) or len(nxt) > 160:
+                break
+            if (foreign := country_line(nxt)) is not None:
+                country = nxt
+                break
+            if affiliation or is_role(nxt):
+                break
+            affiliation = nxt
+        if not affiliation and not country:
+            continue  # kurum da ülke de girilmemiş üye
+        if foreign is None:
+            foreign = bool(INSTITUTION.search(affiliation)) and not is_turkish_affiliation(affiliation)
+        members.append({"name": ln, "affiliation": affiliation or country, "role": role, "country": country,
+                        "foreign": foreign})
     return members
 
 
@@ -199,7 +238,7 @@ def _open_section(page: Page, slug: str, key: str) -> str:
 
 def collect(page: Page, q: JournalQuery, out_dir: Path, data_dir: Path) -> SourceResult:
     res = SourceResult(source="dergipark", name="DergiPark", status="not_found")
-    slug = slug_from_url(q.dergipark_url)
+    slug, searched = slug_from_url(q.dergipark_url), False
     res.strategy.append(f"verilen adres: {'slug=' + slug if slug else 'yok'}")
     if not slug and q.issns:
         links = publisher_links(q.issns)
@@ -210,7 +249,11 @@ def collect(page: Page, q: JournalQuery, out_dir: Path, data_dir: Path) -> Sourc
             res.fields["publisher_site"] = host
             res.detail = f"Dergi DergiPark'ta yayımlanmıyor (yayıncı sitesi: {host}); kanıtlar dergi sitesinden alınır."
             return res
+    if not slug and q.homepage_url:
+        res.detail = "Derginin sitesi DergiPark dışında verildi; kanıtlar dergi sitesinden alınır."
+        return res
     if not slug and (q.issns or q.title):
+        searched = True
         try:
             slug = slug_from_search(page, q.issns[0] if q.issns else q.title)
         except GuidedStepRequired as e:
@@ -238,6 +281,10 @@ def collect(page: Page, q: JournalQuery, out_dir: Path, data_dir: Path) -> Sourc
         "eissn": labeled_value(home, ["e-ISSN", "E-ISSN"]),
         "publisher": labeled_value(home, ["Yayıncı", "Publisher"]),
     }
+    if searched and not same_journal(q, res.fields["title"], [res.fields["issn"], res.fields["eissn"]]):
+        res.detail = f"DergiPark araması farklı bir dergi döndürdü ('{res.fields['title']}'): kullanılmadı."
+        res.fields = {}
+        return res
     res.status = "found"
     shot = snap(page, out_dir / "dergipark_1_kunye.png", data_dir, "dergi künyesi (ISSN / yayıncı)",
                 "index_screenshot", [res.fields["title"] or "", "e-ISSN", "ISSN", *(q.issns)])
@@ -269,7 +316,8 @@ def collect(page: Page, q: JournalQuery, out_dir: Path, data_dir: Path) -> Sourc
         res.notes.append("Yayın kurulunda yabancı üye tespit edilemedi: kılavuz 'diğer uluslararası' dergi için "
                          "yabancı editör/yayın kurulu ister; listeyi elle kontrol edin.")
     else:
-        res.notes.append(f"{len(foreign)} yabancı kurum adayı işaretlendi (kurum adına göre sezgisel tespit; kontrol edin).")
+        res.notes.append(f"{len(foreign)} yabancı üye işaretlendi" + (
+            "." if all(m["country"] for m in foreign) else " (bir kısmı kurum adından tahmin edildi; kontrol edin)."))
 
     # 4) Arşiv: ilk sayı -> 5 yıl kuralı
     _open_section(page, slug, "archive")

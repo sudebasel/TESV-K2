@@ -146,7 +146,7 @@ def find_link(page: Page, keywords: list[str], must_contain: str | None = None) 
     Tam metin eşleşmesi > metin içinde geçme > adreste geçme. Menü yapısı değişse de çalışır.
     """
     links = page.evaluate(
-        "() => [...document.querySelectorAll('a[href]')].map(a => [a.innerText || a.title || '', a.href])"
+        "() => [...document.querySelectorAll('a[href]')].map(a => [a.innerText || a.textContent || a.title || '', a.href])"
     )
     keys = [fold(k) for k in keywords]
     best, best_score = None, 0

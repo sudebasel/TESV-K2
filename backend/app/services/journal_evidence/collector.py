@@ -55,8 +55,8 @@ def guide_requirements(report: JournalEvidenceReport) -> list[str]:
             (by["site"].fields.get("foreign_countries") if "site" in by else None)
         return [
             f"{age} 5 senedir yayınlandığını gösteren kanıt (ilk sayı: {report.founded_year or '?'})",
-            f"{'✔' if have('scopus', 'index_screenshot') or have('dergipark', 'index_screenshot') else '✘'} "
-            "tarandığı dizinler (Scopus kaynak sayfası / DergiPark dizinler)",
+            f"{'✔' if any(have(src, 'index_screenshot') for src in ('scopus', 'dergipark', 'site')) else '✘'} "
+            "tarandığı dizinler (Scopus kaynak sayfası / DergiPark dizinler / dergi sitesi)",
             f"{'✔' if foreign else '•'} editör/yayın kurulunun yabancı olduğunu gösteren kısım",
         ]
     return ["✘ Derginin dizini tespit edilemedi: kılavuz kapsamında puanlanacak bir dizin bulunamadı."]
