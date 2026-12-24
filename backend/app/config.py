@@ -10,6 +10,7 @@ class Settings(BaseSettings):
     scholar_provider: str = "mock"  # mock | playwright | serpapi
     serpapi_key: str = ""
     contact_email: str = ""
+    openalex_api_key: str = ""  # ücretsiz: openalex.org/settings/api (Şubat 2026'dan beri gerekli)
     elsevier_api_key: str = ""
 
     scrape_min_delay_sec: float = 4
