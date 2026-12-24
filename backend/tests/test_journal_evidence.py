@@ -5,7 +5,8 @@ Site tasarımı değişirse önce bu testler kırılır: yeni sayfa metnini bura
 from datetime import date
 
 from app.services.dbsession.orcid import ORCID_PLATFORMS, Outcome
-from app.services.journal_evidence.adaptive import fold, labeled_value
+from app.services.journal_evidence.adaptive import fold, labeled_value, year_ranges
+from app.services.journal_evidence.collector import merge_indexes
 from app.services.journal_evidence.dergipark import (
     classify_indexes,
     is_turkish_affiliation,
@@ -15,7 +16,10 @@ from app.services.journal_evidence.dergipark import (
     slug_from_url,
 )
 from app.services.journal_evidence.journal_site import foreign_countries, founded_year
-from app.services.journal_evidence.scopus_source import parse_source
+from app.services.journal_evidence.models import SourceResult
+from app.services.journal_evidence.scopus_source import _pick, coverage_verdict, parse_source
+from app.services.journal_evidence.trdizin import coverage_verdict as trdizin_verdict
+from app.services.journal_evidence.trdizin import Row, _pick_detail, parse_detail, parse_search_count
 from app.services.journal_evidence.wos_mjl import parse_mjl
 
 MJL_FOUND = """Search Results
@@ -117,6 +121,64 @@ EXPLORE
 About
 """
 
+TRDIZIN_SEARCH = """Giriş Yap
+TR
+EN
+Yayın
+Dergi
+Bulunan Toplam Sonuç : 3
+Journal of the Turkish Chemical Society, Section A: Chemistry
+EISSN: 2149-0120
+Editör Barbaros Akkurt
+2026
+2025
+2024
+2023
+Tüm Yıllar
+Web Adresi
+Turkish Journal of Chemistry
+ISSN: 1300-0527
+EISSN: 1303-6130
+Editör Ahmet GÜL
+2026
+2025
+2024
+2023
+Tüm Yıllar
+Web Adresi
+Toplam Kayıt: 3
+"""
+
+TRDIZIN_DETAIL = """Giriş Yap
+TR
+EN
+Journal of the Turkish Chemical Society, Section A: Chemistry
+Makale Sayısı
+978
+Atıf Sayısı
+446
+Kabul edilen son yıl bilgisidir.(2026):
+Fen > Temel Bilimler
+EISSN:
+2149-0120
+İlk Yayın Yılı:
+2014
+Dizinlendiği Yıllar:
+2015-2026 (Fen)
+Ret Yıllar:
+2014
+Yayın Periyodu:
+Kabul edilen son yıl bilgisidir.(2026)
+Yayın Dili:
+İngilizce
+Editör:
+Barbaros Akkurt
+Yayıncı:
+Barbaros Akkurt
+Web Adresi:
+http://dergipark.org.tr/jotcsa
+"""
+
 
 def test_mjl_found_extracts_core_collection_index():
     data = parse_mjl(MJL_FOUND, "Turkish Journal of Chemistry")
@@ -141,6 +203,100 @@ def test_scopus_source_fields_and_coverage():
 def test_scopus_issn_and_eissn_on_same_line_are_split():
     d = parse_source(SCOPUS_TWO_ISSN)
     assert (d["issn"], d["eissn"]) == ("1300-0527", "1303-6130")
+
+
+def test_scopus_coverage_verdict_rejects_year_outside_range():
+    ok, reason = coverage_verdict(2027, 2018, "2026")
+    assert ok is False and "dışında" in reason
+    ok, reason = coverage_verdict(2017, 2018, "2026")
+    assert ok is False and "önce" in reason
+    ok, reason = coverage_verdict(2024, 2018, "2026")
+    assert ok is True and "kapsamında" in reason
+
+
+def test_scopus_discontinued_journal_is_rejected():
+    ok, reason = coverage_verdict(2024, 2018, "Present", discontinued=True)
+    assert ok is False and "discontinued" in reason
+
+
+def test_scopus_pick_matches_ampersand_against_and():
+    """Scopus '&' yerine 'and' yazar; ISSN araması sonucu yine de seçilebilmeli."""
+    rows = [("Information Processing and Management", "https://www.scopus.com/sourceid/12689")]
+    assert _pick(rows, "Information Processing & Management") == "https://www.scopus.com/sourceid/12689"
+    assert fold("Information Processing & Management") == "information processing and management"
+
+
+def test_trdizin_search_count_and_detail_fields():
+    assert parse_search_count(TRDIZIN_SEARCH) == 3
+    d = parse_detail(TRDIZIN_DETAIL)
+    assert d["title"] == "Journal of the Turkish Chemical Society, Section A: Chemistry"
+    assert d["eissn"] == "2149-0120" and d["issn"] is None
+    assert (d["coverage_from"], d["coverage_to"]) == (2015, 2026)
+    assert d["founded_year"] == 2014
+    assert d["rejected_years"] == [2014]
+    assert d["homepage_url"] == "http://dergipark.org.tr/jotcsa"
+    assert d["editor"] == "Barbaros Akkurt"
+
+
+def test_trdizin_coverage_verdict():
+    ok, reason = trdizin_verdict(2026, 2015, 2026, [2014])
+    assert ok is True and "kapsamında" in reason
+    ok, reason = trdizin_verdict(2014, 2015, 2026, [2014])
+    assert ok is False and "Ret Yıllar" in reason
+    ok, reason = trdizin_verdict(2027, 2015, 2026, [])
+    assert ok is False and "dışında" in reason
+
+
+def test_trdizin_pick_detail_does_not_match_short_substring():
+    rows = [Row("Nature Communications", "https://x/1"), Row("Nature", "https://x/2")]
+    assert _pick_detail(rows, "Nature").href == "https://x/2"
+    assert _pick_detail(rows[:1], "Nature") is None
+
+
+def test_trdizin_picks_exact_issn_not_the_only_or_first_result():
+    """ISSN araması ilgisiz dergi de döndürür; Crossref adı İngilizce, TR Dizin adı Türkçe olabilir (canlı örnek)."""
+    rows = [Row("Anadolu ve Balkan Araştırmaları Dergisi", "https://x/2079", ("2618-6004", "2636-8188")),
+            Row("Iğdır Üniversitesi Fen Bilimleri Enstitüsü Dergisi", "https://x/863", ("2536-4618",))]
+    title = "Journal of the Institute of Science and Technology"
+    assert _pick_detail(rows, title, ["2536-4618"]).href == "https://x/863"
+    assert _pick_detail(rows[:1], title, ["2536-4618"]) is None
+
+
+def test_trdizin_badge_decides_the_year():
+    assert trdizin_verdict(2024, 2013, 2026, [], "kabul")[0] is True
+    ok, reason = trdizin_verdict(2025, 2013, 2026, [], "gri durum")
+    assert ok is None and "kontrol gerekli" in reason
+    assert trdizin_verdict(2025, 2013, 2026, [], "ret")[0] is False
+
+
+def test_coverage_with_gaps_and_open_end():
+    assert year_ranges("from 1996 to 2004, from 2018 to Present") == [(1996, 2004), (2018, None)]
+    assert year_ranges("2010, 2013-2015 (Fen)") == [(2010, 2010), (2013, 2015)]
+    ranges = year_ranges("from 1996 to 2004, from 2018 to 2026")
+    assert coverage_verdict(2010, 1996, "2026", ranges=ranges)[0] is False
+    assert coverage_verdict(2019, 1996, "2026", ranges=ranges)[0] is True
+
+
+def test_scopus_discontinued_is_read_from_coverage_line_and_year_decides():
+    d = parse_source("Some Journal\nYears currently covered by Scopus:\nfrom 2015 to 2019\n"
+                     "(coverage discontinued in Scopus)\nPublisher:\nX\n")
+    assert d["discontinued"] is True and d["coverage_ranges"] == [(2015, 2019)]
+    assert coverage_verdict(2018, 2015, "2019", True, d["coverage_ranges"])[0] is True
+    assert coverage_verdict(2020, 2015, "2019", True, d["coverage_ranges"])[0] is False
+    help_text = "Other Journal\nYears currently covered by Scopus:\nfrom 2015 to Present\nPublisher:\nX\n" \
+                "E-ISSN:\n1234-5678\nLearn about discontinued titles"
+    assert parse_source(help_text)["discontinued"] is False
+
+
+def _source(key: str, status: str, indexes: list[str]) -> SourceResult:
+    return SourceResult(source=key, name=key, status=status, indexes=indexes)
+
+
+def test_journal_own_claim_does_not_override_authoritative_source():
+    claim = _source("dergipark", "found", ["SCOPUS", "TR_DIZIN", "OTHER_INTERNATIONAL"])
+    sources = [_source("scopus", "not_found", []), claim, _source("trdizin", "error", [])]
+    assert merge_indexes(sources) == ["TR_DIZIN", "OTHER_INTERNATIONAL"]
+    assert any("sayılmadı" in n for n in claim.notes) and any("doğrulayın" in n for n in claim.notes)
 
 
 def test_dergipark_index_list_and_classification():

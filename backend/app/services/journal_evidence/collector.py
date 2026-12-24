@@ -17,14 +17,14 @@ from app.core.rules import MIN_JOURNAL_AGE_YEARS, WOS_INDEXES, primary_index
 from app.models.schemas import IndexType
 from app.services.dbsession.browser import shared_context
 from app.services.dbsession.common import GuidedStepRequired
-from app.services.journal_evidence import dergipark, journal_site, scopus_source, wos_mjl
+from app.services.journal_evidence import dergipark, journal_site, scopus_source, trdizin, wos_mjl
 from app.services.journal_evidence.models import JournalEvidenceReport, JournalQuery, SourceResult
 from app.services.pdf.assemble import merge_pdfs, png_to_pdf
 
 COLLECTORS = {"wos": wos_mjl.collect, "scopus": scopus_source.collect, "dergipark": dergipark.collect,
-              "site": journal_site.collect}
+              "trdizin": trdizin.collect, "site": journal_site.collect}
 NAMES = {"wos": "Web of Science (Master Journal List)", "scopus": "Scopus (Source details)", "dergipark": "DergiPark",
-         "site": "Dergi web sitesi"}
+         "trdizin": "TR Dizin (ULAKBİM)", "site": "Dergi web sitesi"}
 
 
 def _folder(q: JournalQuery, data_dir: Path) -> Path:
@@ -44,12 +44,15 @@ def guide_requirements(report: JournalEvidenceReport) -> list[str]:
             f"{'✔' if board else '•'} Editorial board (DergiPark kurullar sayfası ya da dergi sitesi)",
         ]
     if idx == IndexType.TR_DIZIN.value:
-        return ["• TR Dizin'de tarandığını gösteren belge: search.trdizin.gov.tr dergi sayfası (yıl rozetiyle) "
-                "- bu modülün kapsamı dışında, Öğrenci 2'nin TR Dizin toplayıcısı ile alınır",
-                f"{'✔' if have('dergipark', 'index_screenshot') else '•'} DergiPark dizin listesi (destekleyici)"]
+        return [
+            f"{'✔' if have('trdizin', 'index_screenshot') else '✘'} TR Dizin'de tarandığını gösteren belge "
+            "(taranan yıl rozetleri / 'Dizinlendiği Yıllar')",
+            f"{'✔' if have('dergipark', 'index_screenshot') else '•'} DergiPark dizin listesi (destekleyici)",
+        ]
     if idx in (IndexType.SCOPUS.value, IndexType.OTHER_INTERNATIONAL.value):
         age = ("✔" if report.age_ok else "✘" if report.age_ok is False else "•")
-        foreign = (by["dergipark"].fields.get("foreign_board_members") if "dergipark" in by else None) or                   (by["site"].fields.get("foreign_countries") if "site" in by else None)
+        foreign = (by["dergipark"].fields.get("foreign_board_members") if "dergipark" in by else None) or \
+            (by["site"].fields.get("foreign_countries") if "site" in by else None)
         return [
             f"{age} 5 senedir yayınlandığını gösteren kanıt (ilk sayı: {report.founded_year or '?'})",
             f"{'✔' if have('scopus', 'index_screenshot') or have('dergipark', 'index_screenshot') else '✘'} "
@@ -57,6 +60,30 @@ def guide_requirements(report: JournalEvidenceReport) -> list[str]:
             f"{'✔' if foreign else '•'} editör/yayın kurulunun yabancı olduğunu gösteren kısım",
         ]
     return ["✘ Derginin dizini tespit edilemedi: kılavuz kapsamında puanlanacak bir dizin bulunamadı."]
+
+
+AUTHORITY = {"SCOPUS": "scopus", "TR_DIZIN": "trdizin"}  # dizin -> o dizini kesin gösteren kaynak
+
+
+def merge_indexes(sources: list[SourceResult]) -> list[str]:
+    """Kaynakların dizinlerini birleştirir; derginin kendi beyanı asıl kaynağın sonucunu ezmez.
+
+    DergiPark'taki "Dizinler" listesi derginin beyanıdır. Scopus / TR Dizin kendisi "yok" ya da "yıl kapsam dışı"
+    dediyse beyan sayılmaz; asıl kaynağa ulaşılamadıysa beyan kullanılır ama rapora not düşülür.
+    """
+    by = {s.source: s for s in sources}
+    merged: list[str] = []
+    for s in sources:
+        for index in s.indexes:
+            authority = by.get(AUTHORITY.get(index, ""))
+            if authority is not None and authority is not s and index not in authority.indexes:
+                if authority.status in ("found", "not_found"):
+                    s.notes.append(f"{index} yalnızca derginin beyanı; {authority.name} doğrulamadı: sayılmadı.")
+                    continue
+                s.notes.append(f"{index} derginin beyanına dayanıyor ({authority.name} kontrol edilemedi): doğrulayın.")
+            if index not in merged:
+                merged.append(index)
+    return merged
 
 
 def collect_journal_evidence(q: JournalQuery) -> JournalEvidenceReport:
@@ -85,15 +112,14 @@ def collect_journal_evidence(q: JournalQuery) -> JournalEvidenceReport:
         page.close()
 
     # Sonuçları birleştir
+    report.indexes = merge_indexes(report.sources)
     for s in report.sources:
-        for i in s.indexes:
-            if i not in report.indexes:
-                report.indexes.append(i)
         report.title = report.title or (s.fields.get("title") if s.status == "found" else None)
     found = [IndexType(i) for i in report.indexes]
     report.primary_index = primary_index(found).value if found else None
     report.founded_year = next((s.fields["founded_year"] for s in report.sources
-                                if s.source in ("dergipark", "site") and s.fields.get("founded_year")), None)
+                                if s.source in ("dergipark", "site", "trdizin")
+                                and s.fields.get("founded_year")), None)
     if report.founded_year:
         ref_year = q.data_year or date.today().year
         report.age_ok = ref_year - int(report.founded_year) >= MIN_JOURNAL_AGE_YEARS

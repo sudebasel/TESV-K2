@@ -61,8 +61,10 @@ def parse_mjl(text: str, title: str | None) -> dict | None:
 def collect(page: Page, q: JournalQuery, out_dir: Path, data_dir: Path) -> SourceResult:
     res = SourceResult(source="wos", name="Web of Science (Master Journal List)", status="not_found")
     data = None
+    opened = None  # MJL yüklenince ?issn= kısmını adresten siler; belgeye dergiye özel, yeniden açılabilir adres yazılır
     for issn in q.issns:
-        page.goto(MJL_SEARCH.format(issn=quote(issn)), wait_until="domcontentloaded", timeout=60_000)
+        opened = MJL_SEARCH.format(issn=quote(issn))
+        page.goto(opened, wait_until="domcontentloaded", timeout=60_000)
         settle(page, extra_s=4)
         dismiss_overlays(page)
         data = parse_mjl(page.inner_text("body"), q.title)
@@ -79,15 +81,22 @@ def collect(page: Page, q: JournalQuery, out_dir: Path, data_dir: Path) -> Sourc
         settle(page, extra_s=5)
         data = parse_mjl(page.inner_text("body"), q.title)
         res.strategy.append(f"MJL başlık araması: {'bulundu' if data else 'sonuç yok'}")
+        opened = None
+        if data and (m := re.search(r"\d{4}-\d{3}[\dXx]", data["issn_eissn"] or "")):
+            opened = MJL_SEARCH.format(issn=m.group(0))  # görüntü dergiye özel sayfadan alınır
+            page.goto(opened, wait_until="domcontentloaded", timeout=60_000)
+            settle(page, extra_s=4)
+            data = parse_mjl(page.inner_text("body"), data["title"]) or data
 
     if not data:
         res.detail = "Dergi WoS Core Collection'da (SCIE/SSCI/AHCI/ESCI) bulunamadı."
         if q.issns:  # kanıt olarak bulanık başlık araması değil, kesin ISSN araması ("Found 0 results") gösterilir
-            page.goto(MJL_SEARCH.format(issn=quote(q.issns[0])), wait_until="domcontentloaded", timeout=60_000)
+            opened = MJL_SEARCH.format(issn=quote(q.issns[0]))
+            page.goto(opened, wait_until="domcontentloaded", timeout=60_000)
             settle(page, extra_s=4)
         shot = snap(page, out_dir / "wos_mjl_sonuc_yok.png", data_dir,
                     "Master Journal List: derginin WoS Core Collection'da bulunmadığını gösteren arama",
-                    "index_screenshot", ["Found 0 results", "No search results found"])
+                    "index_screenshot", ["Found 0 results", "No search results found"], url=opened)
         res.shots.append(ShotOut(**shot.__dict__))
         return res
 
@@ -99,7 +108,7 @@ def collect(page: Page, q: JournalQuery, out_dir: Path, data_dir: Path) -> Sourc
                 "index_screenshot",
                 [data["title"] or q.title or "", "Web of Science Core Collection", *[
                     WOS_INDEX_LABELS[IndexType(i)] for i in res.indexes],
-                 *(i for i in q.issns if i in (data["issn_eissn"] or ""))])
+                 *(i for i in q.issns if i in (data["issn_eissn"] or ""))], url=opened)
     res.shots.append(ShotOut(**shot.__dict__))
     if shot.missing:
         res.notes.append(f"İşaretlenemeyen terimler: {', '.join(shot.missing)}")

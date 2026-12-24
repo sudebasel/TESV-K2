@@ -13,7 +13,7 @@ from pydantic import BaseModel, Field, SecretStr
 
 from app.config import get_settings
 from app.services.dbsession import browser
-from app.services.dbsession import institution, orcid
+from app.services.dbsession import institution, orcid, validate
 from app.services.dbsession.browser import DbLoginRequired
 
 router = APIRouter(prefix="/db-session", tags=["WoS / Scopus girişi"])
@@ -82,6 +82,12 @@ def scopus_institution_login(req: InstitutionLoginRequest):
     return _login_out(_call(institution.login_scopus, req.email, req.password.get_secret_value()))
 
 
+@router.post("/wos/institution-login")
+def wos_institution_login(req: InstitutionLoginRequest):
+    """Web of Science: Clarivate -> YETKİM -> kurum kimlik sunucusu (SSO) üzerinden giriş."""
+    return _login_out(_call(institution.login_wos, req.email, req.password.get_secret_value()))
+
+
 @router.post("/{db}/open")
 def open_login(db: DbKey):
     return _call(browser.open_login, db)
@@ -116,14 +122,30 @@ def goto(db: DbKey, req: GotoRequest):
 class CaptureRequest(BaseModel):
     label: str
     name: str = "kanit"
+    data_year: int | None = Field(None, description="Verilirse filtreler görüntüde OCR ile kontrol edilir (WoS/Scopus)")
+    author_surname: str | None = Field(None, description="Başvuru sahibinin soyadı (kendine atıf filtresi kontrolü)")
 
 
 @router.post("/{db}/capture")
 def capture(db: DbKey, req: CaptureRequest):
-    """Yönlendirmeli adım: kullanıcının tarayıcıda ulaştığı ekranı URL damgalı kanıt olarak kaydeder."""
+    """Yönlendirmeli adım: kullanıcının tarayıcıda ulaştığı ekranı URL damgalı kanıt olarak kaydeder.
+
+    ``data_year`` + ``author_surname`` verilirse yanıttaki ``check`` alanı kılavuzun istediği filtrelerden hangilerinin
+    görüntüde okunduğunu bildirir. Kontrol uyarı niteliğindedir (OCR yanılabilir); görüntü her durumda kaydedilir.
+    """
     if not browser.get_status(db)["logged_in"]:
         raise HTTPException(409, "Önce giriş yapılmalı.")
     safe = re.sub(r"[^A-Za-z0-9_-]+", "_", req.name)[:60]
     out = Path(get_settings().data_dir) / "captures" / f"{db}_{safe}_{datetime.now():%Y%m%d_%H%M%S}.png"
     path = _call(browser.capture_current, db, out, req.label)
-    return {"file": str(path.relative_to(get_settings().data_dir))}
+    return {"file": str(path.relative_to(get_settings().data_dir)), "check": _check_capture(db, path, req)}
+
+
+def _check_capture(db: str, path: Path, req: CaptureRequest) -> dict | None:
+    if db not in browser.CITATION_DATABASES or not (req.data_year and req.author_surname):
+        return None
+    try:
+        result = validate.validate_citation_report(path, db, req.data_year, req.author_surname)
+    except Exception as e:  # noqa: BLE001  OCR çalışmasa da kaydedilen görüntü geçerlidir
+        return {"ok": None, "found": [], "missing": [], "detail": f"OCR kontrolü yapılamadı ({type(e).__name__})."}
+    return {"ok": result.ok, "found": result.found, "missing": result.missing, "detail": result.summary()}
