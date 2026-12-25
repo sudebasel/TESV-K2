@@ -3,6 +3,7 @@ from alembic import context
 from sqlalchemy import create_engine
 
 from app.config import get_settings
+from app.pipeline import store  # noqa: F401  jobs tablosu metadata'ya kaydolsun
 from app.services.cache import Base
 
 url = get_settings().database_url

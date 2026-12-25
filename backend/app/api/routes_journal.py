@@ -6,27 +6,38 @@ from fastapi import APIRouter, HTTPException
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
+from app.api.routes_jobs import start
 from app.config import get_settings
+from app.pipeline import store
+from app.pipeline.models import JournalJobStatus
+from app.pipeline.tasks import run_journal_evidence
 from app.services.journal_evidence.citing import citing_work_evidence
-from app.services.journal_evidence.collector import collect_journal_evidence
-from app.services.journal_evidence.models import JournalEvidenceReport, JournalQuery
+from app.services.journal_evidence.models import JournalQuery
 
 router = APIRouter(tags=["Dergi kanıtları"])
 SERVED_DIRS = ("journal_evidence", "captures", "output")  # arayüze açılan data alt klasörleri
 
 
-@router.post("/journal-evidence", response_model=JournalEvidenceReport)
-def journal_evidence(q: JournalQuery):
-    """Derginin dizin kanıtlarını toplar (1-3 dk sürer; kullanıcı gömülü tarayıcıdan izleyebilir).
+def _status(row: store.JobRecord) -> JournalJobStatus:
+    return JournalJobStatus(job_id=row.id, state=row.state, progress=row.progress, message=row.message,
+                            error_code=row.error_code, report=row.result)
 
-    Not (Öğrenci 4): uçtan uca iş akışında bu çağrı Celery işine (pipeline.tasks) taşınacak.
-    """
+
+@router.post("/journal-evidence", response_model=JournalJobStatus)
+def journal_evidence(q: JournalQuery):
+    """Derginin dizin kanıtlarını arka planda toplar (1-3 dk; kullanıcı gömülü tarayıcıdan izleyebilir)."""
     if not (q.issns or q.title):
         raise HTTPException(422, "ISSN, e-ISSN ya da dergi adından en az biri gerekli.")
-    try:
-        return collect_journal_evidence(q)
-    except Exception as e:  # noqa: BLE001
-        raise HTTPException(503, f"Paylaşımlı tarayıcıya ulaşılamadı: {e}") from e
+    row = store.create("journal", "journal", data_year=q.data_year)
+    start(row, run_journal_evidence, q.model_dump(mode="json"))
+    return _status(row)
+
+
+@router.get("/journal-evidence/{job_id}", response_model=JournalJobStatus)
+def journal_evidence_status(job_id: str):
+    if not (row := store.get(job_id, "journal")):
+        raise HTTPException(404, "İş bulunamadı.")
+    return _status(row)
 
 
 class CitingQuery(BaseModel):
@@ -46,12 +57,15 @@ def citing_evidence(q: CitingQuery):
 
 
 @router.get("/files/{path:path}")
-def data_file(path: str):
-    """data klasöründeki kanıt dosyası (PNG/PDF/JSON). Yalnızca izinli alt klasörler; '..' ile dışarı çıkılamaz."""
+def data_file(path: str, download: bool = False):
+    """data klasöründeki kanıt dosyası. PDF/PNG tarayıcıda açılır; ZIP ya da ``download=true`` ise indirilir.
+
+    Yalnızca izinli alt klasörler sunulur; '..' ile dışarı çıkılamaz.
+    """
     root = Path(get_settings().data_dir).resolve()
     target = (root / path).resolve()
     if not target.is_relative_to(root) or target.relative_to(root).parts[:1] not in [(d,) for d in SERVED_DIRS]:
         raise HTTPException(404, "Dosya bulunamadı.")
     if not target.is_file():
         raise HTTPException(404, "Dosya bulunamadı.")
-    return FileResponse(target)
+    return FileResponse(target, filename=target.name if download or target.suffix == ".zip" else None)

@@ -14,7 +14,8 @@ import {
   TriangleAlert,
 } from "lucide-react";
 import { api, type DbKey, type DbStatus, type LoginOutcome, type LoginResult } from "../lib/api";
-import { Card } from "./ui";
+import { EmbeddedBrowser } from "./EmbeddedBrowser";
+import { Card, ErrorCard, Skeleton } from "./ui";
 
 const DB_INFO: Record<DbKey, { title: string; uses: string; via: string }> = {
   mjl: {
@@ -54,9 +55,9 @@ const OUTCOME_TEXT: Record<LoginOutcome, string> = {
 const NEEDS_BROWSER: LoginOutcome[] = ["consent_required", "two_factor", "captcha", "timeout", "credentials_required"];
 
 /** Veri tabanı girişleri. En az bir WoS/Scopus oturumu KURUM ERİŞİMİYLE doğrulanmadan atıf taraması başlamaz. */
-export function DbLoginStep({ onDone }: { onDone: () => void }) {
+export function DbLoginStep({ onDone, notice }: { onDone: () => void; notice?: string | null }) {
   const qc = useQueryClient();
-  const { data, error } = useQuery({ queryKey: ["db-session"], queryFn: api.dbOverview, refetchInterval: 15_000 });
+  const { data, error, refetch } = useQuery({ queryKey: ["db-session"], queryFn: api.dbOverview, refetchInterval: 15_000 });
   const [active, setActive] = useState<DbKey | null>(null);
   const refresh = () => qc.invalidateQueries({ queryKey: ["db-session"] });
 
@@ -68,22 +69,21 @@ export function DbLoginStep({ onDone }: { onDone: () => void }) {
   const confirm = useMutation({ mutationFn: api.dbConfirm, onSettled: refresh });
   const logout = useMutation({ mutationFn: api.dbLogout, onSettled: refresh });
 
-  if (error) return <Card className="text-rose-700">{(error as Error).message}</Card>;
-  if (!data)
-    return (
-      <Card className="flex items-center gap-3 text-slate-600">
-        <Loader2 className="animate-spin" /> Tarayıcı hazırlanıyor...
-      </Card>
-    );
+  if (error) return <ErrorCard message={(error as Error).message} onRetry={() => refetch()} />;
+  if (!data) return <Skeleton />;
 
   // Yol 1 (Scholar atıfları + MJL dergi kanıtı) için herhangi bir oturum yeterli; Yol 2 kurum erişimi ister
   const anyLoggedIn = data.databases.some((d) => d.logged_in);
   const citationReady = data.databases.some((d) => d.citation_source && d.logged_in && d.access !== "limited");
   const canContinue = anyLoggedIn || !data.login_required;
   const lastCheck = check.data ?? confirm.data;
+  const actionError = open.error ?? check.error ?? confirm.error ?? logout.error;
 
   return (
     <div className="space-y-4">
+      {notice && (
+        <p role="alert" className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">{notice}</p>
+      )}
       <Card>
         <h2 className="text-xl font-semibold text-slate-900">Veri tabanı girişleri</h2>
         <p className="mt-1 text-sm text-slate-600">
@@ -121,6 +121,8 @@ export function DbLoginStep({ onDone }: { onDone: () => void }) {
         </div>
       </Card>
 
+      {actionError && <ErrorCard message={(actionError as Error).message} />}
+
       {active && (
         <Card padded={false} className="overflow-hidden">
           <div className="flex flex-col gap-3 border-b border-slate-100 px-5 py-3 sm:flex-row sm:items-center sm:justify-between">
@@ -150,11 +152,7 @@ export function DbLoginStep({ onDone }: { onDone: () => void }) {
               {lastCheck.detail}
             </p>
           )}
-          <iframe
-            title="Gömülü tarayıcı"
-            src={`${data.novnc_url}/vnc.html?autoconnect=1&resize=scale&reconnect=1&show_dot=1`}
-            className="h-[560px] w-full bg-slate-900 sm:h-[640px]"
-          />
+          <EmbeddedBrowser novncUrl={data.novnc_url} />
         </Card>
       )}
 

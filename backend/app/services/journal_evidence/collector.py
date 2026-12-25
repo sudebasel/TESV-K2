@@ -9,6 +9,7 @@ yukarı iletilir: kullanıcı doğrulamayı gömülü tarayıcıda yapıp işlem
 """
 import json
 import re
+from collections.abc import Callable
 from datetime import date, datetime
 from pathlib import Path
 
@@ -86,7 +87,9 @@ def merge_indexes(sources: list[SourceResult]) -> list[str]:
     return merged
 
 
-def collect_journal_evidence(q: JournalQuery) -> JournalEvidenceReport:
+def collect_journal_evidence(q: JournalQuery,
+                             on_source: Callable[[int, int, str], None] | None = None) -> JournalEvidenceReport:
+    """``on_source(sıra, toplam, kaynak adı)``: her kaynaktan önce çağrılır (arayüzdeki ilerleme çubuğu)."""
     data_dir = Path(get_settings().data_dir)
     out = _folder(q, data_dir)
     out.mkdir(parents=True, exist_ok=True)
@@ -95,9 +98,11 @@ def collect_journal_evidence(q: JournalQuery) -> JournalEvidenceReport:
     with shared_context() as ctx:
         page = ctx.new_page()  # tek sekme; iş bitince kapatılır (sekme birikmesi CDP'yi yavaşlatır)
         page.bring_to_front()
-        for key in q.sources:
+        for n, key in enumerate(q.sources):
             if key not in COLLECTORS:
                 continue
+            if on_source:
+                on_source(n, len(q.sources), NAMES[key])
             if key == "site" and any(s.source == "dergipark" and s.status == "found" for s in report.sources):
                 continue  # DergiPark dergisinin kurul/arşiv kanıtları zaten DergiPark'tan alındı
             try:
