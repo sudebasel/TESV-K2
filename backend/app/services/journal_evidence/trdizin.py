@@ -27,6 +27,7 @@ from app.services.journal_evidence.adaptive import (
     detect_challenge,
     dismiss_overlays,
     fold,
+    full_url,
     in_ranges,
     issn_key,
     labeled_value,
@@ -96,7 +97,7 @@ def parse_detail(text: str) -> dict:
         "eissn": eissn.group(1) if eissn else None,
         "editor": labeled_value(text, ["Editör", "Editor"]),
         "publisher": labeled_value(text, ["Yayıncı", "Publisher"]),
-        "homepage_url": labeled_value(text, ["Web Adresi", "Web Address"]),
+        "homepage_url": full_url(labeled_value(text, ["Web Adresi", "Web Address"])),
     }
 
 

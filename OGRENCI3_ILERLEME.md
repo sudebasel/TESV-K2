@@ -1,6 +1,6 @@
 # Öğrenci 3 — İlerleme Notları
 
-Dal: `ogrenci3/pdf-ve-dergi-sitesi` · Son güncelleme: 24.12.2026 · Görev tanımı: `GOREV_DAGILIMI.md` bölüm 8
+Dal: `ogrenci3/gercek-veri-duzeltmeleri` · Son güncelleme: 26.12.2026 · Görev tanımı: `GOREV_DAGILIMI.md` bölüm 8
 
 Durum: ✅ tamam ve denendi · 🟡 kod hazır, bir kısmı denenemedi · ⛔ kurum girişi bekliyor
 
@@ -43,7 +43,7 @@ Durum: ✅ tamam ve denendi · 🟡 kod hazır, bir kısmı denenemedi · ⛔ ku
 
 | İş | Durum |
 |---|---|
-| 1 İmajı yenileme (kombu) | 🟡 `kombu==5.4.2` ve `pikepdf==9.4.2` ile worker çalışıyor (ping OK), `pip check` temiz. Dockerfile ile sıfırdan derleme sürüyor, sonucu henüz yok |
+| 1 İmajı yenileme (kombu) | ✅ Dockerfile'dan sıfırdan derlendi; `kombu==5.4.2`, `pikepdf==9.4.2`, `pip check` temiz, 239 test yeni imajda geçiyor, worker çalışıyor |
 | 2 WoS/Scopus kurum girişi | ⛔ Girişi akademisyen hocamız kendisi yapmalı |
 | 3 `try_scopus.py`, 4 `try_wos.py` | ⛔ Giriş bekliyor. Girişsiz çalıştırıldı: ikisi de "OTURUM GEREKLİ" diyor, yanlış onay vermiyor |
 | 5 `DATABASES` kalıpları, 6 rapor testleri | ⛔ Gerçek sayfa görülmeden değiştirilmedi |
@@ -71,3 +71,37 @@ build_zip(output_dir(data_dir, scholar_id, yil))
 - `GuidedStepRequired`: otomatik alınamadı, kullanıcı gömülü tarayıcıda tamamlar.
 - Dergi taraması ilk seferde 40 sn civarı sürer, sonra 30 gün Redis'ten gelir. Celery işinde çalıştırın.
 - INDEX_SCREENSHOT ve DATABASE_CITATION_REPORT için `index.resolver.capture_evidence` (Öğrenci 2).
+
+## 6. Gerçek veriyle ilk uçtan uca deneme (26.12.2026)
+
+Ayar: `SCHOLAR_PROVIDER=serpapi`, `REQUIRE_DB_LOGIN=false` (WoS/Scopus girişi yok). `mock` modunda kim aranırsa aransın kurgusal
+"Ahmet Yılmaz" gelir. `playwright` modunda Google Scholar robot doğrulaması istedi (geçilmeye çalışılmadı).
+
+| Deneme | Sonuç |
+|---|---|
+| 2025 yayın taraması (bir akademisyen) | 7 kayıt, 3'ü uygun dergi makalesi (SCIE, ESCI, diğer uluslararası) |
+| Makale belgeleri | 3/3 tamam (düzeltmelerden önce 1/3) |
+| Atıf belgeleri (tek yayın, 2 atıf) | 1 tamam; 1'inde yayıncı (Springer) PDF'i vermedi, elle yükleme isteniyor |
+
+Düzeltilen hatalar:
+- TR Dizin'in kısaltarak yazdığı adres (`.../pub/oku...`) gerçek adres sanılıyordu
+- Menüsü tıklamayla çalışan dergi siteleri (İÜ Yayınevi) ve kapalı kurul listeleri görülmüyordu
+- PDF adresi bilinmiyorsa ya da çalışmıyorsa artık DOI sayfası da deneniyor
+- Arşivi sayfalara bölünmüş ya da 1. cildi sitede olmayan dergide en eski sayı 5 yıl kanıtı oluyor
+- MDPI çerez bandı kanıtı kapatıyordu; "New Mexico" yabancı ülke (Meksika) sanılıyordu
+
+Denenmeyenler: bir hocanın tüm atıflarının taranması (SerpAPI kotası harcar), WoS/Scopus atıf listeleri, abonelikli PDF'ler.
+
+## 7. Bu dalda eklenenler (`ogrenci3/gercek-veri-duzeltmeleri`)
+
+| Dosya | Eklenen / değişen |
+|---|---|
+| `journal_evidence/adaptive.py` | `full_url` (kısaltılmış adresi eler), `click_menu` (tıklamayla çalışan menü), `expand_panels` (kapalı listeleri açar), yeni çerez bandı seçicileri |
+| `journal_evidence/journal_site.py` | Menüye tıklayarak sayfa bulma, `last_archive_page` (arşivin son sayfası), `oldest_issue` (en eski sayıyla 5 yıl kanıtı), Türkçe "Yayın Kurulu" işaretleme |
+| `journal_evidence/countries.py` | "New Mexico" artık yabancı ülke sayılmıyor |
+| `journal_evidence/dergipark.py`, `trdizin.py`, `journal/site.py` | Kısaltılmış dergi adresi kullanılmıyor |
+| `pipeline/evidence.py` (Öğrenci 4'ün dosyası) | PDF adresi yoksa ya da çalışmıyorsa DOI sayfasından indirme |
+| `tests/test_journal_site.py` | 4 yeni test; tüm paket: 274 geçti, 4 atlandı |
+| `AKADEMISYEN_DENEME_TALIMATI.md` (yeni) | Hocayla denemede `.env` değişiklikleri, giriş adımları, kontrol listesi |
+
+Sıradaki iş: `AKADEMISYEN_DENEME_TALIMATI.md` ile hocanın girişiyle WoS/Scopus denemesi.

@@ -31,6 +31,7 @@ from app.services.journal_evidence.adaptive import (
     dismiss_overlays,
     find_link,
     fold,
+    full_url,
     issn_key,
     labeled_value,
     settle,
@@ -88,7 +89,7 @@ TR_MARKERS = (
 
 # --------------------------------------------------------------------------- dergi adresi
 def slug_from_url(url: str | None) -> str | None:
-    m = SLUG_RE.search(url or "")
+    m = SLUG_RE.search(full_url(url) or "")
     return m.group(1) if m and m.group(1).lower() not in RESERVED_SLUGS else None
 
 

@@ -1,15 +1,18 @@
 """Dergi sitesi ve kitap kanıtları (Öğrenci 3, madde 7). Ağa ve tarayıcıya çıkılmaz."""
 from contextlib import nullcontext
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from PIL import Image
 
 from app.models.schemas import EvidenceItem, EvidenceKind, JournalInfo, Publication
+from app.pipeline import evidence as pipeline_evidence
 from app.services.dbsession.common import GuidedStepRequired
 from app.services.evidence.screenshot import stamp_header
 from app.services.journal import site
 from app.services.journal_evidence import book, collector, dergipark, journal_site
+from app.services.journal_evidence.adaptive import full_url
 from app.services.journal_evidence.countries import country_line, foreign_countries
 from app.services.journal_evidence.models import JournalEvidenceReport, JournalQuery, ShotOut, SourceResult
 
@@ -58,6 +61,7 @@ def test_country_line(line, expected):
 
 
 def test_foreign_countries_uses_word_boundaries():
+    assert foreign_countries("New Mexico State University, New-Mexico") == []
     assert foreign_countries("MIT, USA; DEMİRKIRAN; Oxford, UK; Northern Cyprus; Türkiye") == ["USA", "UK"]
 
 
@@ -259,3 +263,43 @@ def test_other_books_isbn_is_not_accepted(monkeypatch, tmp_path):
 
 def test_turkish_isbn_is_flagged():
     assert "Türkiye" in book.book_notes(book.BookInfo("K", "Y", None, ["9786050000000"]))[0]
+
+
+# ------------------------------------------------------------------ gerçek veriyle bulunan hatalar
+def test_shortened_address_is_not_an_address():
+    """TR Dizin uzun adresi 'https://dergipark.org.tr/tr/pub/oku...' diye kısaltır: 'oku' dergisi aranmamalı."""
+    assert full_url("https://dergipark.org.tr/tr/pub/oku...") is None
+    assert full_url(" https://dergipark.org.tr/tr/pub/okufbed ") == "https://dergipark.org.tr/tr/pub/okufbed"
+    assert dergipark.slug_from_url("https://dergipark.org.tr/tr/pub/oku...") is None
+
+
+def test_last_archive_page():
+    base = "https://ornek.org/index.php/X/issue/archive"
+    page = SimpleNamespace(evaluate=lambda _js: [f"{base}?issuesPage=2#issues", f"{base}?issuesPage=17#issues", base])
+    assert journal_site.last_archive_page(page) == f"{base}?issuesPage=17#issues"
+    assert journal_site.last_archive_page(SimpleNamespace(evaluate=lambda _js: [base])) is None
+
+
+def test_pdf_falls_back_to_doi_page(monkeypatch, tmp_path):
+    tried = []
+
+    def download(url, dst):
+        tried.append(url)
+        if url != "https://doi.org/10.1/x":
+            raise pipeline_evidence.PdfUnavailableError(url, ["yok"])
+        return dst
+
+    monkeypatch.setattr(pipeline_evidence, "download_pdf", download)
+    sources = pipeline_evidence.Sources(tmp_path)
+    work = Publication(id="1", title="Örnek", doi="10.1/x")
+    assert sources._fetch(work, None, tmp_path / "a.pdf") == tmp_path / "a.pdf"
+    assert tried == [None, "https://doi.org/10.1/x"]
+    with pytest.raises(pipeline_evidence.PdfUnavailableError):
+        sources._fetch(work.model_copy(update={"doi": None}), None, tmp_path / "b.pdf")
+
+
+def test_oldest_issue_when_first_volume_is_not_online():
+    text = "2013\nVol 11, No 2: February 2013\nVol 11, No 1: January 2013\n2014\nVol 12, No 1: January 2014"
+    assert journal_site.first_volume_year(text) is None
+    assert journal_site.oldest_issue(text) == (2013, "Vol 11, No 2: February 2013")
+    assert journal_site.oldest_issue("arşiv boş") is None

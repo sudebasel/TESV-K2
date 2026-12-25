@@ -29,14 +29,18 @@ CONSENT_SELECTORS = (
     "button:has-text('Reject Unnecessary Cookies')",
     "button:has-text('Yalnızca gerekli')",
     "button:has-text('Reddet')",
+    "#usercentrics-root button:has-text('Deny')",
+    "#usercentrics-cmp-ui button:has-text('Deny')",
     "#onetrust-accept-btn-handler",
     "button:has-text('Accept all cookies')",
     "button:has-text('Kabul Et')",
+    "button:has-text('Kabul Ediyorum')",
 )
 # Kanıt görüntüsünü kirleten katmanlar (yalnızca görüntü için gizlenir, sayfaya başka müdahale yok)
 OVERLAY_CSS = """
 #onetrust-consent-sdk, #onetrust-banner-sdk, .onetrust-pc-dark-filter, #CybotCookiebotDialog,
 .cc-window, .cookie-banner, [id*='cookie-consent' i], [class*='cookie-consent' i],
+#usercentrics-root, #usercentrics-cmp-ui,
 #_pendo-badge, [id^='pendo-'], ._pendo-step-container, .pendo-resource-center-badge-notification-bubble
 { display: none !important; }
 """
@@ -140,6 +144,12 @@ def in_ranges(year: int, ranges: list[tuple[int, int | None]]) -> bool:
     return any(start <= year and (end is None or year <= end) for start, end in ranges)
 
 
+def full_url(url: str | None) -> str | None:
+    """Ekranda kısaltılarak yazılmış adres ('https://dergipark.org.tr/tr/pub/oku...') adres değildir -> None."""
+    url = (url or "").strip()
+    return None if not url or url.endswith(("...", "…")) else url
+
+
 def find_link(page: Page, keywords: list[str], must_contain: str | None = None) -> str | None:
     """Sayfadaki bağlantıları METİN ve adresle puanlayıp en iyi eşleşeni döndürür.
 
@@ -158,6 +168,53 @@ def find_link(page: Page, keywords: list[str], must_contain: str | None = None) 
         if score > best_score:
             best, best_score = href, score
     return best
+
+
+_CLICK_MENU_JS = """
+(words) => {
+  const clean = s => (s || "").replace(/\\s+/g, " ").trim().toLowerCase();
+  const items = [...document.querySelectorAll("a:not([href]), a[href='#'], a[href^='javascript:'], [role=menuitem]")];
+  for (const word of words) {
+    const hit = items.find(e => clean(e.textContent) === clean(word));
+    if (hit) { hit.click(); return true; }
+  }
+  return false;
+}
+"""
+
+
+_EXPAND_JS = """
+() => {
+  const closed = [...document.querySelectorAll(".collapse:not(.show), .panel-collapse:not(.in), details:not([open])")]
+    .filter(e => !e.closest("nav, header, aside, [role=navigation]"));
+  for (const e of closed) {
+    if (e.tagName === "DETAILS") e.open = true;
+    else { e.classList.add("show", "in"); e.style.display = "block"; e.style.height = "auto"; }
+  }
+  return closed.length;
+}
+"""
+
+
+def expand_panels(page: Page) -> int:
+    """Sayfanın kapalı bölümlerini (akordeon) açar: kapalı kurul listesinin görüntüsünde üye adı görünmez."""
+    return page.evaluate(_EXPAND_JS)
+
+
+def click_menu(page: Page, keywords: list[str], wait_s: float = 6) -> str | None:
+    """Adresi olmayan (JavaScript ile çalışan) menü öğesine tıklar; açılan sayfanın adresini döndürür.
+
+    Yalnızca metni TAM eşleşen öğeye tıklanır. Adres değişmezse None.
+    """
+    before = page.url
+    if not page.evaluate(_CLICK_MENU_JS, keywords):
+        return None
+    end = time.monotonic() + wait_s
+    while page.url.split("#")[0] == before.split("#")[0]:
+        if time.monotonic() > end:
+            return None
+        page.wait_for_timeout(200)
+    return page.url
 
 
 # --------------------------------------------------------------------------- işaretleme + ekran görüntüsü

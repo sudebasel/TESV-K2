@@ -59,6 +59,7 @@ def country_line(line: str) -> bool | None:
 def foreign_countries(text: str) -> list[str]:
     """Metinde (kelime sınırıyla) geçen Türkiye dışı ülke adları, geçiş sırasıyla."""
     text = re.sub(r"(?i)(turkish republic of )?north(ern)? cyprus", " ", text)
+    text = re.sub(r"(?i)\bnew[ -]mexico\b", " ", text)  # ABD eyaleti
     # \b yerine harf/rakam sınırı: "U.S.A." gibi noktayla biten adlar da eşleşsin, "DEMİRKIRAN" eşleşmesin
     hits = [(m.start(), c) for c in COUNTRIES if (m := re.search(rf"(?<!\w){re.escape(c)}(?!\w)", text))]
     return [c for _, c in sorted(hits)]

@@ -18,13 +18,23 @@ from urllib.parse import urlparse
 
 from playwright.sync_api import Page
 
-from app.services.journal_evidence.adaptive import detect_challenge, dismiss_overlays, find_link, settle, snap
+from app.core.rules import MIN_JOURNAL_AGE_YEARS
+from app.services.journal_evidence.adaptive import (
+    click_menu,
+    detect_challenge,
+    dismiss_overlays,
+    expand_panels,
+    find_link,
+    settle,
+    snap,
+)
 from app.services.journal_evidence.countries import COUNTRIES, foreign_countries  # noqa: F401
 from app.services.journal_evidence.crossref import publisher_links
 from app.services.journal_evidence.models import JournalQuery, ShotOut, SourceResult
 
 BOARD_KEYWORDS = ["Editorial Board", "Editorial Team", "Editors", "Editorial Staff", "Yayın Kurulu", "Editörler",
                   "Kurullar"]  # yalnız "Board" değil: yayınevinin "Board of Directors" sayfası kurul kanıtı olamaz
+MENU_ONLY = {"editorial_board": ["Boards"]}  # derginin kendi menüsünde TAM metin olarak aranır
 LINK_KEYWORDS = {
     "editorial_board": BOARD_KEYWORDS,
     "indexing": ["Abstracting and Indexing", "Indexing and Abstracting", "Indexing", "Abstracting", "Indexed in",
@@ -57,6 +67,8 @@ KNOWN_INDEXES = {
 }
 
 
+# Arşivdeki sayı satırı: "Vol 11, No 1: January 2013", "Cilt 5 Sayı 2 (2019)"
+ISSUE_RE = re.compile(r"\b(?:Vol(?:ume)?|Cilt)\.?\s*:?\s*\d+\b[^\n]{0,60}?\b((?:19|20)\d{2})\b", re.I)
 CHALLENGE_PAGE_CHARS = 1_500
 
 
@@ -70,6 +82,12 @@ def first_volume_year(text: str) -> int | None:
     """Arşiv sayfasında 1. cildin yılı: 'Volume 1 (2014)', '2014 - Cilt: 1'."""
     years = [int(a or b) for a, b in FIRST_VOLUME_RE.findall(text)]
     return min((y for y in years if y <= date.today().year), default=None)
+
+
+def oldest_issue(text: str) -> tuple[int, str] | None:
+    """(yıl, satır): arşivde görünen en eski sayı. 1. cilt sitede yoksa derginin EN AZ o yıldan beri yayımlandığını gösterir."""
+    found = [(int(m.group(1)), " ".join(m.group(0).split())) for m in ISSUE_RE.finditer(text)]
+    return min(((y, s) for y, s in found if y <= date.today().year), key=lambda x: x[0], default=None)
 
 
 def listed_indexes(text: str) -> tuple[list[str], list[str], list[str]]:
@@ -124,6 +142,13 @@ def open_url(page: Page, url: str) -> str:
     return page.inner_text("body")
 
 
+def last_archive_page(page: Page) -> str | None:
+    """Sayfalara bölünmüş arşivde (Open Journal Systems) en eski sayıların olduğu son sayfa."""
+    links = page.evaluate("() => [...document.querySelectorAll('a[href]')].map(a => a.href)")
+    numbered = [(int(m.group(1)), u) for u in links if (m := re.search(r"[?&]issuesPage=(\d+)", u))]
+    return max(numbered)[1] if numbered else None
+
+
 def discover(page: Page, start: str, strategy: list[str] | None = None) -> tuple[dict[str, str], int | None]:
     """(bulunan sayfalar, ana sayfada yazan kuruluş yılı). ``page`` zaten ``start``'ta açık olmalıdır."""
     links: dict[str, str] = {}
@@ -136,8 +161,26 @@ def discover(page: Page, start: str, strategy: list[str] | None = None) -> tuple
                 if strategy is not None:
                     strategy.append(f"{key}: menü metninden bulundu ({page.url})")
 
+    def scan_menu(home: str) -> None:
+        """Menüsü bağlantı değil tıklama ile çalışan siteler (ör. İstanbul Üniversitesi Yayınevi)."""
+        for key, words in LINK_KEYWORDS.items():
+            if key in links:
+                continue
+            try:
+                url = click_menu(page, [*words, *MENU_ONLY.get(key, [])])
+                if url and site_domain(url) == site_domain(home):
+                    links[key] = url
+                    if strategy is not None:
+                        strategy.append(f"{key}: menüye tıklanarak bulundu ({home})")
+                if page.url != home:
+                    open_url(page, home)
+            except Exception:  # noqa: BLE001  açılamayan menü öğesi diğerlerini engellemez
+                open_url(page, home)
+
     site = page.url
     scan()
+    if len(links) < len(LINK_KEYWORDS):
+        scan_menu(site)
     for home in home_candidates(site):
         if len(links) == len(LINK_KEYWORDS):
             break
@@ -191,7 +234,7 @@ def collect(page: Page, q: JournalQuery, out_dir: Path, data_dir: Path) -> Sourc
             missing.append(key)
             res.notes.append(f"{key} sayfası alınamadı: {str(e).splitlines()[0][:120]}")
     try:
-        year = _founded(page, pages, year, res, shoot)
+        year = _founded(page, pages, year, res, shoot, q.data_year or date.today().year)
     except Exception as e:  # noqa: BLE001
         res.notes.append(f"Kuruluş yılı sayfası alınamadı: {str(e).splitlines()[0][:120]}")
     res.fields["founded_year"] = year
@@ -214,10 +257,13 @@ def collect(page: Page, q: JournalQuery, out_dir: Path, data_dir: Path) -> Sourc
 
 
 def _board(page: Page, url: str, res: SourceResult, shoot) -> None:
-    countries = foreign_countries(open_url(page, url))
+    text = open_url(page, url)
+    if expand_panels(page):
+        text = page.inner_text("body")
+    countries = foreign_countries(text)
     res.fields |= {"editorial_board_url": page.url, "foreign_countries": countries}
     shoot("site_yayin_kurulu.png", "Editorial board - editör/yayın kurulunun yabancı olduğunu gösteren kısım",
-          "editorial_board_screenshot", ["Editorial Board", "Editorial Team", *countries[:10]])
+          "editorial_board_screenshot", ["Editorial Board", "Editorial Team", "Yayın Kurulu", *countries[:10]])
     if not countries:
         res.notes.append("Kurul sayfasında Türkiye dışı ülke adı bulunamadı: yabancı üye olup olmadığını kontrol edin.")
 
@@ -234,7 +280,7 @@ def _indexing(page: Page, url: str, res: SourceResult, shoot) -> None:
         res.notes.append(f"Dergi WoS dizini beyan ediyor ({', '.join(wos)}): MJL kaydıyla doğrulanmalı.")
 
 
-def _founded(page: Page, pages: dict[str, str], year: int | None, res: SourceResult, shoot) -> int | None:
+def _founded(page: Page, pages: dict[str, str], year: int | None, res: SourceResult, shoot, data_year: int) -> int | None:
     """Kuruluş yılını gösteren sayfayı görüntüler: önce arşivdeki 1. cilt, yoksa "Since 2009" gibi bir ifade."""
     def shot(match: re.Match, found: int) -> int:
         shoot("site_kurulus_yili.png", "5 senedir yayınlandığını gösteren kanıt (arşivde eklenebilir)",
@@ -243,8 +289,16 @@ def _founded(page: Page, pages: dict[str, str], year: int | None, res: SourceRes
 
     if "archive" in pages:
         text = open_url(page, pages["archive"])
+        if not first_volume_year(text) and (last := last_archive_page(page)):  # 1. cilt son sayfadadır
+            text = open_url(page, last)
         if found := first_volume_year(text):
             return shot(next(m for m in FIRST_VOLUME_RE.finditer(text) if str(found) in m.group(0)), found)
+        if (old := oldest_issue(text)) and data_year - old[0] >= MIN_JOURNAL_AGE_YEARS:
+            shoot("site_kurulus_yili.png", "5 senedir yayınlandığını gösteren kanıt (arşivde eklenebilir)",
+                  "founded_year_screenshot", [old[1], str(old[0])], False)
+            res.notes.append(f"Arşivdeki en eski sayı {old[0]} yılına ait (1. cilt sitede yok): dergi en az o yıldan "
+                             "beri yayımlanıyor.")
+            return year or old[0]
     site = str(res.fields["site"])
     for url in dict.fromkeys(filter(None, [pages.get("about"), *([site, *home_candidates(site)] if year else [])])):
         text = open_url(page, url)
