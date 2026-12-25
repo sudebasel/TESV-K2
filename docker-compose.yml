@@ -56,7 +56,8 @@ services:
   worker:
     <<: *backend-common
     # Not: worker kod değişikliğinde otomatik yenilenmez -> docker compose restart worker
-    command: celery -A app.worker worker --loglevel=info --concurrency=2
+    # concurrency=1: tüm işler TEK paylaşımlı tarayıcıyı kullanır; iki iş aynı anda çalışırsa birbirinin sekmesini bozar
+    command: celery -A app.worker worker --loglevel=info --concurrency=1
 
   # Paylaşımlı, görünür tarayıcı: WoS / Scopus kurum girişi burada yapılır (arayüzde gömülü görünür).
   # Oturum çerezleri 'browser-profile' volume'ünde kalıcıdır.

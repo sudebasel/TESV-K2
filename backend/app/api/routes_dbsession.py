@@ -7,6 +7,7 @@ import re
 from datetime import datetime
 from pathlib import Path
 from typing import Literal
+from urllib.parse import urlsplit
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field, SecretStr
@@ -31,7 +32,7 @@ def ensure_db_session() -> None:
         browser.require_login()
 
 
-def _call(fn, *args):
+def call_browser(fn, *args):
     try:
         return fn(*args)
     except DbLoginRequired as e:
@@ -72,35 +73,35 @@ def _login_out(r: orcid.LoginResult) -> dict:
 @router.post("/orcid-login")
 def orcid_login(req: OrcidLoginRequest):
     """ORCID bilgileriyle DergiPark ve Web of Science'a sırayla giriş (paylaşımlı tarayıcıda)."""
-    results = _call(orcid.login_all, req.email, req.password.get_secret_value(), list(req.databases), req.authorize)
+    results = call_browser(orcid.login_all, req.email, req.password.get_secret_value(), list(req.databases), req.authorize)
     return {"results": [_login_out(r) for r in results]}
 
 
 @router.post("/scopus/institution-login")
 def scopus_institution_login(req: InstitutionLoginRequest):
     """Scopus ORCID desteklemez: Elsevier -> kurum kimlik sunucusu (SSO) üzerinden giriş."""
-    return _login_out(_call(institution.login_scopus, req.email, req.password.get_secret_value()))
+    return _login_out(call_browser(institution.login_scopus, req.email, req.password.get_secret_value()))
 
 
 @router.post("/wos/institution-login")
 def wos_institution_login(req: InstitutionLoginRequest):
     """Web of Science: Clarivate -> YETKİM -> kurum kimlik sunucusu (SSO) üzerinden giriş."""
-    return _login_out(_call(institution.login_wos, req.email, req.password.get_secret_value()))
+    return _login_out(call_browser(institution.login_wos, req.email, req.password.get_secret_value()))
 
 
 @router.post("/{db}/open")
 def open_login(db: DbKey):
-    return _call(browser.open_login, db)
+    return call_browser(browser.open_login, db)
 
 
 @router.post("/{db}/check")
 def check_login(db: DbKey):
-    return _call(browser.check_login, db)
+    return call_browser(browser.check_login, db)
 
 
 @router.post("/{db}/confirm")
 def confirm_login(db: DbKey):
-    return _call(browser.confirm_login, db)
+    return call_browser(browser.confirm_login, db)
 
 
 @router.post("/{db}/logout")
@@ -114,9 +115,11 @@ class GotoRequest(BaseModel):
 
 @router.post("/{db}/goto")
 def goto(db: DbKey, req: GotoRequest):
-    if browser.DATABASES[db].domain not in req.url:
+    url, domain = urlsplit(req.url), browser.DATABASES[db].domain
+    host = url.hostname or ""
+    if url.scheme != "https" or not (host == domain or host.endswith(f".{domain}")):
         raise HTTPException(400, "Yalnızca ilgili veri tabanı adresleri açılabilir.")
-    return _call(browser.goto, db, req.url)
+    return call_browser(browser.goto, db, req.url)
 
 
 class CaptureRequest(BaseModel):
@@ -137,15 +140,16 @@ def capture(db: DbKey, req: CaptureRequest):
         raise HTTPException(409, "Önce giriş yapılmalı.")
     safe = re.sub(r"[^A-Za-z0-9_-]+", "_", req.name)[:60]
     out = Path(get_settings().data_dir) / "captures" / f"{db}_{safe}_{datetime.now():%Y%m%d_%H%M%S}.png"
-    path = _call(browser.capture_current, db, out, req.label)
-    return {"file": str(path.relative_to(get_settings().data_dir)), "check": _check_capture(db, path, req)}
+    path = call_browser(browser.capture_current, db, out, req.label)
+    return {"file": str(path.relative_to(get_settings().data_dir)), "check": check_capture(db, path, req.data_year, req.author_surname)}
 
 
-def _check_capture(db: str, path: Path, req: CaptureRequest) -> dict | None:
-    if db not in browser.CITATION_DATABASES or not (req.data_year and req.author_surname):
+def check_capture(db: str, path: Path, data_year: int | None, author_surname: str | None) -> dict | None:
+    """Kaydedilen WoS/Scopus listesinde filtre ifadelerini OCR ile arar (yıl ya da soyadı bilinmiyorsa None)."""
+    if db not in browser.CITATION_DATABASES or not (data_year and author_surname):
         return None
     try:
-        result = validate.validate_citation_report(path, db, req.data_year, req.author_surname)
+        result = validate.validate_citation_report(path, db, data_year, author_surname)
     except Exception as e:  # noqa: BLE001  OCR çalışmasa da kaydedilen görüntü geçerlidir
         return {"ok": None, "found": [], "missing": [], "detail": f"OCR kontrolü yapılamadı ({type(e).__name__})."}
     return {"ok": result.ok, "found": result.found, "missing": result.missing, "detail": result.summary()}

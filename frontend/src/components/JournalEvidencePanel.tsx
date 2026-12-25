@@ -1,8 +1,8 @@
 import { useState } from "react";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { CheckCircle2, CircleDashed, ExternalLink, FileDown, Loader2, Search, TriangleAlert, XCircle } from "lucide-react";
-import { api, fileUrl, type EvidenceShot, type JournalEvidenceReport, type SourceResult } from "../lib/api";
-import { Card, IndexBadge } from "./ui";
+import { api, fileUrl, isFinished, type EvidenceShot, type JournalEvidenceReport, type SourceResult } from "../lib/api";
+import { Card, ErrorCard, IndexBadge, ProgressBar } from "./ui";
 
 const STATUS: Record<SourceResult["status"], [string, string]> = {
   found: ["Bulundu", "bg-emerald-100 text-emerald-800"],
@@ -18,6 +18,14 @@ export function JournalEvidencePanel() {
   const year = new Date().getFullYear();
   const [form, setForm] = useState({ issn: "", eissn: "2149-0120", title: "", data_year: String(year) });
   const run = useMutation({ mutationFn: api.journalEvidence });
+  const jobId = run.data?.job_id;
+  const { data: job, error: pollError } = useQuery({
+    queryKey: ["journal-evidence", jobId],
+    queryFn: () => api.journalEvidenceStatus(jobId!),
+    enabled: !!jobId,
+    refetchInterval: (q) => (isFinished(q.state.data?.state) ? false : 2000),
+  });
+  const busy = run.isPending || (!!jobId && !isFinished(job?.state) && !pollError);
   const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement>) => setForm({ ...form, [k]: e.target.value });
 
   return (
@@ -48,16 +56,22 @@ export function JournalEvidencePanel() {
           </div>
           <Field label="Veri yılı" value={form.data_year} onChange={set("data_year")} placeholder={String(year)} />
           <button
-            disabled={run.isPending || !(form.issn || form.eissn || form.title)}
+            disabled={busy || !(form.issn || form.eissn || form.title)}
             className="flex items-center justify-center gap-2 rounded-xl bg-maku-500 px-5 py-2.5 font-semibold text-white hover:bg-maku-600 disabled:opacity-50 sm:col-span-5"
           >
-            {run.isPending ? <Loader2 size={18} className="animate-spin" /> : <Search size={18} />}
-            {run.isPending ? "Kanıtlar toplanıyor..." : "Dergi kanıtlarını topla"}
+            {busy ? <Loader2 size={18} className="animate-spin" /> : <Search size={18} />}
+            {busy ? "Kanıtlar toplanıyor..." : "Dergi kanıtlarını topla"}
           </button>
         </form>
-        {run.error && <p className="mt-3 text-sm text-rose-700">{(run.error as Error).message}</p>}
+        {busy && jobId && (
+          <div className="mt-4">
+            <ProgressBar percent={job?.progress ?? 0} message={job?.message ?? null} />
+          </div>
+        )}
       </Card>
-      {run.data && <Report report={run.data} />}
+      {(run.error || pollError) && <ErrorCard message={((run.error ?? pollError) as Error).message} />}
+      {job?.state === "FAILURE" && <ErrorCard message={job.message ?? "İşlem tamamlanamadı."} />}
+      {job?.report && <Report report={job.report} />}
     </div>
   );
 }

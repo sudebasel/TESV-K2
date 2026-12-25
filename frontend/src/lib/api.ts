@@ -28,6 +28,9 @@ export interface Publication {
   doi: string | null;
   work_type: string;
   journal: JournalInfo | null;
+  volume: string | null;
+  issue: string | null;
+  pages: string | null;
 }
 
 export interface EvidenceItem {
@@ -72,6 +75,84 @@ export interface JobStatus {
   message: string | null;
   output_files: string[];
 }
+
+// --- backend/app/pipeline/models.py ---
+/** "Kontrol gerekli" kaydında kullanıcının düzeltmesi */
+export interface ManualFix {
+  work_type?: string;
+  index?: string;
+  volume?: string;
+  issue?: string;
+  pages?: string;
+}
+
+export interface ScanStatus extends JobStatus {
+  created_at: string;
+  error_code: string | null;
+  result: { publications: PublicationRow[]; citations: CitationRow[] } | null;
+}
+
+export type ItemStatus = "pending" | "done" | "upload" | "guided" | "login" | "error";
+
+export interface JobItem {
+  id: number;
+  evidence: EvidenceItem & { note: string | null };
+  status: ItemStatus;
+  message: string | null;
+  instructions: string[];
+  database: DbKey | null;
+  url: string | null;
+  extra_files: string[];
+}
+
+export interface JobRecord {
+  key: string;
+  kind: "article" | "citation" | "database_report";
+  number: number;
+  title: string;
+  subtitle: string;
+  cited: Publication | null;
+  items: JobItem[];
+  status: "done" | "partial" | "needs_action";
+  file: string | null;
+  optional: boolean;
+  notes: string[];
+}
+
+export interface JobDetail extends JobStatus {
+  kind: JobKind;
+  author_name: string | null;
+  data_year: number | null;
+  created_at: string;
+  error_code: string | null;
+  result: { records: JobRecord[]; zip_file: string | null; notes: string[] } | null;
+}
+
+export interface JobSummary {
+  job_id: string;
+  kind: JobKind;
+  author_name: string | null;
+  data_year: number | null;
+  state: string;
+  message: string | null;
+  created_at: string;
+  record_count: number;
+  done_count: number;
+  zip_file: string | null;
+}
+
+export interface CaptureCheck {
+  ok: boolean | null;
+  missing: string[];
+  detail: string;
+}
+
+export interface JournalJobStatus extends JobStatus {
+  error_code: string | null;
+  report: JournalEvidenceReport | null;
+}
+
+export const isFinished = (state: string | undefined) => state === "SUCCESS" || state === "FAILURE";
 
 export type DbKey = "wos" | "scopus" | "dergipark" | "mjl";
 
@@ -161,14 +242,43 @@ export interface JournalEvidenceReport {
 /** Backend'in data klasöründeki kanıt dosyasının adresi */
 export const fileUrl = (path: string) => `/api/files/${path.split("/").map(encodeURIComponent).join("/")}`;
 
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+    readonly code: string | null,
+  ) {
+    super(message);
+  }
+}
+
+/** Backend'in "önce giriş yapın" yanıtı: arayüz 4. adıma döner */
+export const needsLogin = (e: unknown) => e instanceof ApiError && e.code === "db_login_required";
+
+function errorText(status: number, detail: unknown): string {
+  if (typeof detail === "string") return detail;
+  if (status === 422) return "Gönderilen bilgilerde eksik ya da hatalı alan var.";
+  if (status >= 500) return "Sunucu yanıt veremedi. Birkaç saniye sonra tekrar deneyin.";
+  return `İstek başarısız (${status}).`;
+}
+
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(url, { headers: { "Content-Type": "application/json" }, ...init });
+  const headers = init?.body instanceof FormData ? undefined : { "Content-Type": "application/json" };
+  let res: Response;
+  try {
+    res = await fetch(url, { headers, ...init });
+  } catch {
+    throw new ApiError("Sunucuya ulaşılamıyor. Uygulamanın çalıştığını ve bağlantınızı kontrol edin.", 0, null);
+  }
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
-    throw new Error(body.detail ?? `İstek başarısız (${res.status})`);
+    throw new ApiError(errorText(res.status, body.detail), res.status, body.code ?? null);
   }
   return res.json();
 }
+
+const post = (body?: unknown): RequestInit => ({ method: "POST", body: body === undefined ? undefined : JSON.stringify(body) });
+const itemUrl = (job: string, record: number, item: number) => `/api/jobs/${job}/records/${record}/items/${item}`;
 
 const q = (params: Record<string, string | number>) =>
   new URLSearchParams(Object.entries(params).map(([k, v]) => [k, String(v)])).toString();
@@ -176,13 +286,34 @@ const q = (params: Record<string, string | number>) =>
 export const api = {
   searchAuthors: (name: string) => request<AuthorCandidate[]>(`/api/authors/search?${q({ name })}`),
   years: () => request<YearOption[]>("/api/years"),
-  publications: (id: string, year: number) =>
-    request<PublicationRow[]>(`/api/authors/${id}/publications?${q({ year })}`),
-  citations: (id: string, year: number, author_name: string) =>
-    request<CitationRow[]>(`/api/authors/${id}/citations?${q({ year, author_name })}`),
-  createJob: (body: { kind: JobKind; scholar_id: string; author_name: string; data_year: number; item_ids: string[] }) =>
-    request<JobStatus>("/api/jobs", { method: "POST", body: JSON.stringify(body) }),
-  job: (id: string) => request<JobStatus>(`/api/jobs/${id}`),
+  startScan: (body: { kind: JobKind; scholar_id: string; author_name: string; data_year: number; refresh?: boolean }) =>
+    request<ScanStatus>("/api/scans", post(body)),
+  scan: (id: string) => request<ScanStatus>(`/api/scans/${id}`),
+  evaluate: <T extends PublicationRow | CitationRow>(row: T, author_name: string, data_year: number, fix: ManualFix) =>
+    request<T>("/api/evaluate", post({ ["citing" in row ? "citation" : "publication"]: row, author_name, data_year, fix })),
+  createJob: (body: {
+    kind: JobKind;
+    scholar_id: string;
+    author_name: string;
+    data_year: number;
+    item_ids: string[];
+    scan_id: string;
+    fixes: Record<string, ManualFix>;
+    database_reports: boolean;
+  }) => request<JobStatus>("/api/jobs", post(body)),
+  job: (id: string) => request<JobDetail>(`/api/jobs/${id}`),
+  jobs: () => request<JobSummary[]>("/api/jobs"),
+  retryJob: (id: string) => request<JobDetail>(`/api/jobs/${id}/retry`, post()),
+  finalizeRecord: (id: string, record: number) => request<JobDetail>(`/api/jobs/${id}/records/${record}/finalize`, post()),
+  openItem: (id: string, record: number, item: number) => request<{ opened: string }>(`${itemUrl(id, record, item)}/open`, post()),
+  captureItem: (id: string, record: number, item: number, append: boolean) =>
+    request<{ job: JobDetail; check: CaptureCheck | null }>(`${itemUrl(id, record, item)}/capture`, post({ append })),
+  uploadItem: (id: string, record: number, item: number, file: File, asIs: boolean) => {
+    const form = new FormData();
+    Object.entries({ job_id: id, record, item, as_is: asIs }).forEach(([k, v]) => form.append(k, String(v)));
+    form.append("file", file);
+    return request<JobDetail>("/api/uploads", { method: "POST", body: form });
+  },
   dbOverview: () => request<DbOverview>("/api/db-session"),
   dbOpen: (db: DbKey) => request<{ opened: string }>(`/api/db-session/${db}/open`, { method: "POST" }),
   dbCheck: (db: DbKey) => request<DbStatus>(`/api/db-session/${db}/check`, { method: "POST" }),
@@ -193,5 +324,6 @@ export const api = {
   institutionLogin: ({ db, ...body }: { db: "scopus" | "wos"; email: string; password: string }) =>
     request<LoginResult>(`/api/db-session/${db}/institution-login`, { method: "POST", body: JSON.stringify(body) }),
   journalEvidence: (body: JournalQuery) =>
-    request<JournalEvidenceReport>("/api/journal-evidence", { method: "POST", body: JSON.stringify(body) }),
+    request<JournalJobStatus>("/api/journal-evidence", post(body)),
+  journalEvidenceStatus: (id: string) => request<JournalJobStatus>(`/api/journal-evidence/${id}`),
 };

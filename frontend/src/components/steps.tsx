@@ -2,13 +2,13 @@ import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { BookOpenText, Building2, CalendarCheck, Loader2, Mail, Quote, Search, Star } from "lucide-react";
 import { api, type AuthorCandidate, type JobKind, type YearOption } from "../lib/api";
-import { Avatar, Card } from "./ui";
+import { Avatar, Card, ErrorCard, Skeleton } from "./ui";
 
 // ------------------------------------------------------------------ 1. Akademisyen seçimi
 export function AuthorStep({ onSelect }: { onSelect: (a: AuthorCandidate) => void }) {
   const [input, setInput] = useState("");
   const [term, setTerm] = useState("");
-  const { data, isFetching, error } = useQuery({
+  const { data, isFetching, error, refetch } = useQuery({
     queryKey: ["authors", term],
     queryFn: () => api.searchAuthors(term),
     enabled: term.length >= 3,
@@ -19,6 +19,7 @@ export function AuthorStep({ onSelect }: { onSelect: (a: AuthorCandidate) => voi
   }, [data, onSelect]);
 
   return (
+    <div className="space-y-4">
     <Card>
       <h2 className="text-xl font-semibold text-slate-900">Adınızı ve soyadınızı yazın</h2>
       <p className="mt-1 text-sm text-slate-600">Google Scholar profiliniz aranacak. Aynı isimde birden fazla akademisyen varsa kendinizi seçeceksiniz.</p>
@@ -32,6 +33,8 @@ export function AuthorStep({ onSelect }: { onSelect: (a: AuthorCandidate) => voi
         <input
           value={input}
           onChange={(e) => setInput(e.target.value)}
+          aria-label="Ad ve soyad"
+          autoFocus
           placeholder="ör. Ahmet Yılmaz"
           className="flex-1 rounded-xl border border-slate-300 px-4 py-3 text-base outline-none focus:border-maku-500 focus:ring-2 focus:ring-maku-100"
         />
@@ -43,7 +46,6 @@ export function AuthorStep({ onSelect }: { onSelect: (a: AuthorCandidate) => voi
         </button>
       </form>
 
-      {error && <p className="mt-4 text-sm text-rose-700">{(error as Error).message}</p>}
       {data && data.length === 0 && <p className="mt-4 text-sm text-slate-600">Sonuç bulunamadı. Adınızı Scholar profilinizdeki gibi yazmayı deneyin.</p>}
       {data && data.length > 1 && (
         <p className="mt-5 rounded-lg bg-amber-50 px-4 py-2 text-sm text-amber-900">
@@ -73,6 +75,9 @@ export function AuthorStep({ onSelect }: { onSelect: (a: AuthorCandidate) => voi
         ))}
       </div>
     </Card>
+    {isFetching && <Skeleton rows={2} />}
+    {error && !isFetching && <ErrorCard message={(error as Error).message} onRetry={() => refetch()} />}
+    </div>
   );
 }
 
@@ -109,7 +114,9 @@ export function ActionStep({ onSelect }: { onSelect: (k: JobKind) => void }) {
 
 // ------------------------------------------------------------------ 3. Yıl seçimi
 export function YearStep({ onSelect }: { onSelect: (y: YearOption) => void }) {
-  const { data } = useQuery({ queryKey: ["years"], queryFn: api.years });
+  const { data, error, refetch } = useQuery({ queryKey: ["years"], queryFn: api.years });
+  if (error) return <ErrorCard message={(error as Error).message} onRetry={() => refetch()} />;
+  if (!data) return <Skeleton />;
   return (
     <Card>
       <h2 className="text-xl font-semibold text-slate-900">Hangi yılın belgelerini hazırlıyorsunuz?</h2>
@@ -117,7 +124,7 @@ export function YearStep({ onSelect }: { onSelect: (y: YearOption) => void }) {
         Teşvik başvurusu, <b>bir önceki yılın</b> yayın ve atıfları için yapılır. Yalnızca seçtiğiniz yıla ait kayıtlar listelenir; eski yıllar dikkate alınmaz.
       </p>
       <div className="mt-5 grid gap-3 sm:grid-cols-2">
-        {data?.map((o) => (
+        {data.map((o) => (
           <button
             key={o.data_year}
             onClick={() => onSelect(o)}

@@ -25,8 +25,26 @@ docker compose exec backend python scripts/smoke_test.py   # tüm satırlar OK o
 |---|---|---|
 | frontend | React + Vite arayüz | 5173 |
 | backend | FastAPI REST API | 8000 |
-| worker | Celery: tarama, PDF işaretleme, birleştirme | — |
+| worker | Celery: tarama, PDF işaretleme, birleştirme (paylaşımlı tarayıcı tek olduğu için işler sırayla) | — |
 | browser | Paylaşımlı Chromium + noVNC: WoS/Scopus girişi ve oturumlu tarama | 6080 (yalnızca localhost) |
 | db | PostgreSQL 16 (önbellek, iş geçmişi) | iç ağ |
 | redis | İş kuyruğu | iç ağ |
 | grobid | (opsiyonel) kaynakça ayrıştırma — `docker compose --profile grobid up -d grobid` | 8070 |
+
+## Kullanım (demo)
+1. **Akademisyen:** mock modda "Ahmet Yılmaz" arayın, Burdur Mehmet Akif Ersoy Üniversitesi'ni seçin.
+2. **İşlem ve yıl:** makale ya da atıf; 2026.
+3. **Veri tabanları:** mock modda "Taramaya geç" yeterlidir; gerçek modda ORCID ya da kurum girişi gerekir.
+4. **Sonuçlar:** "Kontrol gerekli" kayıtlarda tür ve dizini düzeltebilirsiniz; karar kılavuz kurallarıyla yeniden hesaplanır.
+5. **Belgeleri hazırla:** her kayıt tek PDF olur, tümü ZIP iner. Otomatik alınamayan belge için PDF yükleyin ya da
+   gömülü tarayıcıda sayfayı açıp "Bu ekranı kanıt olarak kaydet"e basın. **Önceki işlerim** ekranından sonra da tamamlanabilir.
+
+Mock moddaki belgelerin üzerinde "ÖRNEK VERİ" yazar; gerçek veri için `.env` içinde `SCHOLAR_PROVIDER=playwright`.
+
+## Testler
+```bash
+docker compose exec backend pytest -q
+docker compose exec backend ruff check .
+docker compose exec frontend npm run typecheck
+docker compose exec -e E2E_BASE_URL=http://frontend:5173 backend pytest tests/test_api_e2e.py -q   # tarayıcıda uçtan uca (mock mod)
+```

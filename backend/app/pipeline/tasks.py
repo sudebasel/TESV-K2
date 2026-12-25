@@ -1,43 +1,180 @@
-"""Uçtan uca iş akışları (Sorumlu: Öğrenci 4 - diğer modülleri birleştirir).
+"""Arka plan işleri (Sorumlu: Öğrenci 4 - diğer modülleri birleştirir).
 
-ÖN KOŞUL (her iki iş): WoS veya Scopus girişi doğrulanmış olmalı
-  -> services.dbsession.browser.require_login()  (mock modda atlanır)
-  Oturumlu adımlar services.dbsession.browser.shared_context() ile kullanıcının giriş yaptığı tarayıcıda çalışır.
-  Otomatik yapılamayan adımda GuidedStepRequired yakalanır; kayıt "kullanıcı tamamlamalı" olarak işaretlenir,
-  talimatlar arayüzde gösterilir, kullanıcı ekranı POST /api/db-session/{db}/capture ile kanıt olarak kaydeder.
+  run_scan            : yayın / atıf listesi + dizinler + kılavuz kararı          (pipeline.scan)
+  prepare_articles    : seçilen makaleler -> kayıt başına tek PDF -> ZIP           (pipeline.prepare)
+  prepare_citations   : seçilen atıflar, Yol B + Yol A                             (pipeline.prepare)
+  retry_failed        : hata veren / oturum bekleyen belgeleri yeniden dener
+  run_journal_evidence: tek derginin dizin kanıtları (arayüzdeki bağımsız araç)
 
-prepare_articles:
-  1. provider.list_publications(scholar_id) -> yıl filtresi (core.years.is_in_data_year)
-  2. metadata.enrich_publication              (Öğrenci 1)
-  3. index.resolve_indexes                     (Öğrenci 2)
-  4. core.rules.evaluate_publication           -> evidence_plan
-  5. her EvidenceItem için: PDF indir + işaretle (Öğrenci 3) / ekran görüntüsü (Öğrenci 2)
-  6. pdf.assemble.merge_pdfs -> makale başına tek PDF, sonra ZIP
-
-prepare_citations:
-  1. TÜM yayınlar (yıl filtresi YOK) -> her biri için provider.list_citing_works(pub, data_year)
-  2. enrich_citing_work -> resolve_indexes -> core.rules.evaluate_citation
-     (bildiri, kendine atıf, erken görünüm, yıl dışı -> ELENİR)
-  3. kabul edilenler için evidence_plan uygulanır, atıf başına tek PDF
-  4. Yol B (kılavuz s.9-13): atıf alan HER yayın için core.rules.database_citation_plan
-       WoS girişi varsa    -> dbsession.wos.citing_report    (Early Access, bildiri, kendine atıf hariç; dizin + yıl)
-       Scopus girişi varsa -> dbsession.scopus.citing_report (PUBYEAR, PUBSTAGE(final), NOT AU-ID, DOCTYPE(ar OR re))
-     + yayının ilk sayfası -> tek PDF
-  5. Tümü ZIP
+İlerleme ve sonuç `jobs` tablosuna yazılır (pipeline.store); arayüz oradan okur.
+Oturum: WoS/Scopus/MJL/DergiPark girişi iş başında CANLI yoklanır (mock modda ya da REQUIRE_DB_LOGIN=false iken atlanır).
 """
-from app.models.schemas import JobRequest
+import logging
+from collections.abc import Callable
+
+from celery import Task
+from celery.signals import worker_ready
+from fastapi import HTTPException
+
+from app.config import get_settings
+from app.pipeline import prepare, store
+from app.pipeline.models import PrepareRequest, PrepareResult, RecordStatus, ScanRequest, ScanResult
+from app.pipeline.scan import is_mock, scan_citations, scan_publications
+from app.models.schemas import JobKind
+from app.services.dbsession import browser
+from app.services.dbsession.browser import DbLoginRequired
+from app.services.dbsession.common import GuidedStepRequired
+from app.services.scholar.base import get_provider
 from app.worker import celery_app
+
+log = logging.getLogger(__name__)
+
+
+class JobFailed(RuntimeError):
+    """Kullanıcıya gösterilecek mesajla biten iş."""
+
+
+@worker_ready.connect
+def _close_interrupted(**_) -> None:
+    if n := store.fail_interrupted():
+        log.warning("Yarıda kalan %d iş 'başarısız' olarak işaretlendi", n)
+
+
+def _describe(e: Exception) -> tuple[str, str | None]:
+    """(mesaj, arayüzün tanıdığı kod)"""
+    if isinstance(e, DbLoginRequired):
+        return str(e), "db_login_required"
+    if isinstance(e, GuidedStepRequired):
+        return "Tarayıcıda tamamlamanız gereken bir adım var: " + "; ".join(e.instructions), "guided_step"
+    if isinstance(e, HTTPException):
+        return str(e.detail), None
+    if isinstance(e, prepare.NothingToPrepare):
+        return str(e), None
+    log.exception("İş beklenmeyen hatayla durdu")
+    return f"Beklenmeyen hata ({type(e).__name__}). Ayrıntı worker günlüğünde.", None
+
+
+def _run(task: Task, job_id: str, work: Callable[[Callable[..., None]], tuple[dict, str]]) -> None:
+    """Durum yönetimi: STARTED -> PROGRESS -> SUCCESS / FAILURE. ``work`` (sonuç, mesaj) döndürür."""
+    def report(percent: int, message: str, **values) -> None:
+        store.save(job_id, state="PROGRESS", progress=percent, message=message, **values)
+        if not task.request.is_eager:
+            task.update_state(state="PROGRESS", meta={"progress": percent, "message": message})
+
+    store.save(job_id, state="STARTED", progress=0, message="Başlatıldı", error_code=None)
+    try:
+        result, message = work(report)
+    except Exception as e:  # noqa: BLE001  her hata kullanıcıya anlaşılır mesajla döner
+        text, code = _describe(e)
+        store.save(job_id, state="FAILURE", message=text, error_code=code)
+        raise JobFailed(text) from e
+    store.save(job_id, state="SUCCESS", progress=100, message=message, result=result)
+
+
+def live_sessions(report: Callable[..., None]) -> tuple[list[str], list[str]]:
+    """(atıf raporu alınabilecek veri tabanları, uyarılar). Hiçbir oturum geçerli değilse ``DbLoginRequired``."""
+    if is_mock():
+        return [], []
+    try:
+        known = browser.require_login()
+    except DbLoginRequired:
+        if get_settings().require_db_login:
+            raise
+        return [], ["Giriş yapılmadan çalıştırıldı: oturum isteyen belgeler alınamayabilir."]
+    alive, warnings = [], []
+    for db in known:
+        name = browser.DATABASES[db].name
+        report(2, f"{name} oturumu kontrol ediliyor")
+        limited = browser.get_status(db)["access"] == "limited"  # abonelik yok: dergi kanıtı alınır, atıf listesi alınmaz
+        try:
+            if limited:
+                if not browser.probe_session(db)["logged_in"]:
+                    raise DbLoginRequired(f"{name} oturumu geçerli değil.")
+            else:
+                browser.ensure_fresh_session(db)
+            alive.append(db)
+        except DbLoginRequired as e:
+            warnings.append(str(e))
+    if not alive and get_settings().require_db_login:
+        raise DbLoginRequired("Oturumların süresi dolmuş. Lütfen tekrar giriş yapın.")
+    return [db for db in browser.logged_in_databases() if db in alive], warnings
+
+
+def _scan(req: ScanRequest, report: Callable[..., None]) -> ScanResult:
+    if req.kind == JobKind.ARTICLES:
+        return ScanResult(kind=req.kind, publications=scan_publications(
+            get_provider(), req.scholar_id, req.data_year, report))
+    return ScanResult(kind=req.kind, citations=scan_citations(
+        get_provider(), req.scholar_id, req.author_name, req.data_year, report))
+
+
+@celery_app.task(bind=True, name="run_scan")
+def run_scan(self, job_id: str, request: dict) -> None:
+    req = ScanRequest(**request)
+
+    def work(report):
+        found = _scan(req, report)
+        return found.model_dump(mode="json"), f"{len(found.publications) + len(found.citations)} kayıt bulundu"
+
+    _run(self, job_id, work)
+
+
+def _summary(result: PrepareResult) -> str:
+    done = sum(r.status == RecordStatus.DONE for r in result.records)
+    waiting = sum(r.status == RecordStatus.NEEDS_ACTION and not r.optional for r in result.records)
+    return f"{done} belge hazır" + (f", {waiting} belge sizin tamamlamanızı bekliyor" if waiting else "")
+
+
+def _prepare(task: Task, job_id: str, request: dict) -> None:
+    req = PrepareRequest(**request)
+
+    def work(report):
+        databases, warnings = live_sessions(report)
+        stored = store.get(req.scan_id, "scan") if req.scan_id else None
+        if stored and stored.result and (stored.kind, stored.scholar_id, stored.data_year) == (
+                req.kind.value, req.scholar_id, req.data_year):
+            scan = ScanResult.model_validate(stored.result)
+        else:
+            scan = _scan(ScanRequest(kind=req.kind, scholar_id=req.scholar_id, author_name=req.author_name,
+                                     data_year=req.data_year), lambda p, m: report(p // 20, m))
+        job = prepare.Preparation(job_id, req, lambda result, percent, message: report(
+            percent, message, result=result.model_dump(mode="json")))
+        job.result.notes += warnings
+        result = job.run(scan, databases)
+        return result.model_dump(mode="json"), _summary(result)
+
+    _run(task, job_id, work)
 
 
 @celery_app.task(bind=True, name="prepare_articles")
-def prepare_articles(self, request: dict) -> dict:
-    req = JobRequest(**request)
-    self.update_state(state="PROGRESS", meta={"progress": 0, "message": "Başlatıldı"})
-    raise NotImplementedError(f"TODO(Öğrenci 4): {req.kind.value} işi")
+def prepare_articles(self, job_id: str, request: dict) -> None:
+    _prepare(self, job_id, request)
 
 
 @celery_app.task(bind=True, name="prepare_citations")
-def prepare_citations(self, request: dict) -> dict:
-    req = JobRequest(**request)
-    self.update_state(state="PROGRESS", meta={"progress": 0, "message": "Başlatıldı"})
-    raise NotImplementedError(f"TODO(Öğrenci 4): {req.kind.value} işi")
+def prepare_citations(self, job_id: str, request: dict) -> None:
+    _prepare(self, job_id, request)
+
+
+@celery_app.task(bind=True, name="retry_failed")
+def retry_failed(self, job_id: str) -> None:
+    def work(report):
+        live_sessions(report)
+        result = PrepareResult.model_validate(store.get(job_id, "prepare").result)
+        prepare.retry(job_id, result, lambda r, percent, message: report(percent, message, result=r.model_dump(mode="json")))
+        return result.model_dump(mode="json"), _summary(result)
+
+    _run(self, job_id, work)
+
+
+@celery_app.task(bind=True, name="run_journal_evidence")
+def run_journal_evidence(self, job_id: str, query: dict) -> None:
+    from app.services.journal_evidence.collector import collect_journal_evidence
+    from app.services.journal_evidence.models import JournalQuery
+
+    def work(report):
+        found = collect_journal_evidence(
+            JournalQuery(**query), on_source=lambda n, total, name: report(5 + 90 * n // total, f"{name} taranıyor"))
+        return found.model_dump(mode="json"), "Tamamlandı"
+
+    _run(self, job_id, work)

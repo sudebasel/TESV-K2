@@ -218,6 +218,149 @@
     "issue": null,
     "pages": null,
     "cited_by_count": 4
+   },
+   {
+    "id": "p8",
+    "title": "Household acceptance of rooftop solar systems in rural districts",
+    "authors": [
+     "Ahmet Yılmaz",
+     "Selma Aksoy"
+    ],
+    "year": 2026,
+    "online_year": null,
+    "venue": "Journal of Fictional Energy Policy",
+    "doi": "10.0000/demo.p8",
+    "work_type": "journal_article",
+    "journal": {
+     "title": "Journal of Fictional Energy Policy",
+     "issn": "0000-0005",
+     "homepage_url": "https://example.org/jfep",
+     "indexes": [
+      "SSCI",
+      "SCOPUS"
+     ]
+    },
+    "volume": "8",
+    "issue": "2",
+    "pages": "45-58",
+    "cited_by_count": 0
+   },
+   {
+    "id": "p9",
+    "title": "Short-term wind forecasting with small sensor networks",
+    "authors": [
+     "Deniz Tan",
+     "Ahmet Yılmaz"
+    ],
+    "year": 2026,
+    "online_year": null,
+    "venue": "Example Journal of Smart Grids",
+    "doi": "10.0000/demo.p9",
+    "work_type": "journal_article",
+    "journal": {
+     "title": "Example Journal of Smart Grids",
+     "issn": "0000-0006",
+     "homepage_url": "https://example.org/ejsg",
+     "founded_year": 2023,
+     "indexes": [
+      "SCOPUS"
+     ]
+    },
+    "volume": "8",
+    "issue": "2",
+    "pages": "45-58",
+    "cited_by_count": 0
+   },
+   {
+    "id": "p10",
+    "title": "Isı pompalı kurutucularda nem kontrolü (Bildiri)",
+    "authors": [
+     "Ahmet Yılmaz"
+    ],
+    "year": 2026,
+    "online_year": null,
+    "venue": "Örnek Enerji Kongresi",
+    "doi": "10.0000/demo.p10",
+    "work_type": "proceedings",
+    "journal": null,
+    "volume": null,
+    "issue": null,
+    "pages": null,
+    "cited_by_count": 0
+   },
+   {
+    "id": "p11",
+    "title": "A dataset for campus energy consumption",
+    "authors": [
+     "Ahmet Yılmaz",
+     "Mehmet Kaya"
+    ],
+    "year": 2026,
+    "online_year": null,
+    "venue": "Unlisted Journal of Energy Data",
+    "doi": "10.0000/demo.p11",
+    "work_type": "journal_article",
+    "journal": {
+     "title": "Unlisted Journal of Energy Data",
+     "issn": "0000-0007",
+     "indexes": []
+    },
+    "volume": "8",
+    "issue": "2",
+    "pages": "45-58",
+    "cited_by_count": 0
+   }
+  ],
+  "MOCK_FK_MAKU": [
+   {
+    "id": "f1",
+    "title": "Yöresel peynirlerde olgunlaşma süresinin tekstüre etkisi",
+    "authors": [
+     "Fatma Koç"
+    ],
+    "year": 2026,
+    "online_year": null,
+    "venue": "Örnek Gıda Bilimi Dergisi",
+    "doi": "10.0000/demo.f1",
+    "work_type": "journal_article",
+    "journal": {
+     "title": "Örnek Gıda Bilimi Dergisi",
+     "issn": "0000-0008",
+     "homepage_url": "https://dergipark.org.tr/tr/pub/example-gida",
+     "indexes": [
+      "TR_DIZIN"
+     ]
+    },
+    "volume": "8",
+    "issue": "2",
+    "pages": "45-58",
+    "cited_by_count": 0
+   },
+   {
+    "id": "f2",
+    "title": "Antioxidant capacity of dried fig varieties",
+    "authors": [
+     "Fatma Koç",
+     "Emre Uslu"
+    ],
+    "year": 2022,
+    "online_year": null,
+    "venue": "Example Food Letters",
+    "doi": "10.0000/demo.f2",
+    "work_type": "journal_article",
+    "journal": {
+     "title": "Example Food Letters",
+     "issn": "0000-0009",
+     "homepage_url": "https://example.org/efl",
+     "indexes": [
+      "SCIE",
+      "SCOPUS"
+     ]
+    },
+    "volume": "8",
+    "issue": "2",
+    "pages": "45-58",
+    "cited_by_count": 0
    }
   ]
  },
@@ -442,6 +585,194 @@
    "pages": "114710",
    "cited_by_count": 0,
    "cited_publication_id": "p1"
+  },
+  {
+   "id": "c10",
+   "title": "Gasification of olive residues (Yüksek lisans tezi)",
+   "authors": [
+    "Burak Şen"
+   ],
+   "year": 2026,
+   "online_year": null,
+   "venue": "Örnek Üniversitesi",
+   "doi": "10.0000/demo.c10",
+   "work_type": "thesis",
+   "journal": null,
+   "volume": null,
+   "issue": null,
+   "pages": null,
+   "cited_by_count": 0,
+   "cited_publication_id": "p6"
+  },
+  {
+   "id": "c11",
+   "title": "Modelling biomass reactors: a preprint",
+   "authors": [
+    "Anna Nowak"
+   ],
+   "year": 2026,
+   "online_year": null,
+   "venue": "Örnek Ön Baskı Arşivi",
+   "doi": "10.0000/demo.c11",
+   "work_type": "preprint",
+   "journal": null,
+   "volume": null,
+   "issue": null,
+   "pages": null,
+   "cited_by_count": 0,
+   "cited_publication_id": "p6"
+  },
+  {
+   "id": "c12",
+   "title": "Notes on small scale gasifiers",
+   "authors": [
+    "Peter Novak"
+   ],
+   "year": 2026,
+   "online_year": null,
+   "venue": "Energy Notes",
+   "doi": "10.0000/demo.c12",
+   "work_type": "unknown",
+   "journal": null,
+   "volume": "8",
+   "issue": "2",
+   "pages": "45-58",
+   "cited_by_count": 0,
+   "cited_publication_id": "p6"
+  },
+  {
+   "id": "c13",
+   "title": "Fuel flexibility of downdraft gasifiers",
+   "authors": [
+    "Ines Costa"
+   ],
+   "year": 2026,
+   "online_year": null,
+   "venue": "Unlisted Journal of Energy Data",
+   "doi": "10.0000/demo.c13",
+   "work_type": "journal_article",
+   "journal": {
+    "title": "Unlisted Journal of Energy Data",
+    "issn": "0000-0007",
+    "indexes": []
+   },
+   "volume": "8",
+   "issue": "2",
+   "pages": "45-58",
+   "cited_by_count": 0,
+   "cited_publication_id": "p6"
+  },
+  {
+   "id": "c14",
+   "title": "Phase change materials in building envelopes",
+   "authors": [
+    "Marta Silva",
+    "Jonas Weber"
+   ],
+   "year": 2026,
+   "online_year": 2025,
+   "venue": "Journal of Fictional Energy Policy",
+   "doi": "10.0000/demo.c14",
+   "work_type": "journal_article",
+   "journal": {
+    "title": "Journal of Fictional Energy Policy",
+    "issn": "0000-0005",
+    "homepage_url": "https://example.org/jfep",
+    "indexes": [
+     "SSCI",
+     "SCOPUS"
+    ]
+   },
+   "volume": "8",
+   "issue": "2",
+   "pages": "45-58",
+   "cited_by_count": 0,
+   "cited_publication_id": "p5"
+  },
+  {
+   "id": "c15",
+   "title": "Storage tank stratification in small dwellings",
+   "authors": [
+    "Omar Haddad"
+   ],
+   "year": 2026,
+   "online_year": null,
+   "venue": "Example Journal of Smart Grids",
+   "doi": "10.0000/demo.c15",
+   "work_type": "journal_article",
+   "journal": {
+    "title": "Example Journal of Smart Grids",
+    "issn": "0000-0006",
+    "homepage_url": "https://example.org/ejsg",
+    "founded_year": 2015,
+    "indexes": [
+     "SCOPUS"
+    ]
+   },
+   "volume": "8",
+   "issue": "2",
+   "pages": "45-58",
+   "cited_by_count": 0,
+   "cited_publication_id": "p5"
+  },
+  {
+   "id": "c1",
+   "title": "Review of advances in solar-assisted air source heat pumps",
+   "authors": [
+    "Li Wei Yang",
+    "Hua Sheng Wang"
+   ],
+   "year": 2026,
+   "online_year": null,
+   "venue": "Energy Conversion and Management",
+   "doi": "10.0000/demo.c1",
+   "work_type": "journal_article",
+   "journal": {
+    "title": "Energy Conversion and Management",
+    "issn": "0196-8904",
+    "publisher": "Elsevier",
+    "homepage_url": "https://example.org/ecm",
+    "indexes": [
+     "SCIE"
+    ]
+   },
+   "volume": "247",
+   "issue": "1",
+   "pages": "114710",
+   "cited_by_count": 0,
+   "cited_publication_id": "p7"
+  },
+  {
+   "id": "c16",
+   "title": "Drying kinetics of regional fruits",
+   "authors": [
+    "Laura Bianchi"
+   ],
+   "year": 2026,
+   "online_year": null,
+   "venue": "Example Food Letters",
+   "doi": "10.0000/demo.c16",
+   "work_type": "journal_article",
+   "journal": {
+    "title": "Example Food Letters",
+    "issn": "0000-0009",
+    "homepage_url": "https://example.org/efl",
+    "indexes": [
+     "SCIE",
+     "SCOPUS"
+    ]
+   },
+   "volume": "8",
+   "issue": "2",
+   "pages": "45-58",
+   "cited_by_count": 0,
+   "cited_publication_id": "f2"
   }
- ]
+ ],
+ "simulate": {
+  "p8": "pdf_unavailable",
+  "p3": "guided",
+  "c14": "reference_missing",
+  "c15": "pdf_unavailable"
+ }
 }
