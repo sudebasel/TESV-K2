@@ -51,7 +51,13 @@ class Sources:
         return found
 
     def _fetch(self, work: Publication, cited: Publication | None, dst: Path) -> Path:
-        return download_pdf(work.pdf_url, dst)
+        """Önce bilinen PDF adresi, olmazsa DOI'nin açtığı makale sayfası (sayfadaki citation_pdf_url)."""
+        try:
+            return download_pdf(work.pdf_url, dst)
+        except PdfUnavailableError:
+            if not work.doi:
+                raise
+        return download_pdf(_doi_url(work), dst)
 
     def index(self, item: EvidenceItem, out_dir: Path, work: Publication, year: int) -> Path:
         from app.services.index.resolver import capture_evidence

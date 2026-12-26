@@ -25,6 +25,7 @@ from app.models.schemas import EvidenceItem, EvidenceKind, JournalInfo, Publicat
 from app.services.dbsession.common import GuidedStepRequired
 from app.services.evidence.screenshot import USER_AGENT, relabel
 from app.services.journal_evidence import dergipark, journal_site
+from app.services.journal_evidence.adaptive import full_url
 from app.services.journal_evidence.countries import country_line, foreign_countries
 
 log = logging.getLogger(__name__)
@@ -124,7 +125,7 @@ def _journal_shots(journal: JournalInfo, data_year: int | None) -> dict:
     from app.services.journal_evidence.collector import collect_journal_evidence
     from app.services.journal_evidence.models import JournalQuery
 
-    home = journal.homepage_url
+    home = full_url(journal.homepage_url)  # eski taramalarda kısaltılmış adres kalmış olabilir
     is_dergipark = bool(dergipark.slug_from_url(home))
     report = collect_journal_evidence(JournalQuery(
         issn=journal.issn, eissn=journal.eissn, title=journal.title, data_year=data_year,
@@ -176,7 +177,7 @@ def _journal_proof(item: EvidenceItem, out: Path, journal: JournalInfo, data_yea
     known = _journal_shots(journal, data_year)
     names = {FOUNDED: "derginin ilk sayısını / kuruluş yılını", BOARD: "derginin yayın kurulunu"}
     if missing := [w for w in wanted if w not in known["shots"]]:
-        raise _guided(journal.homepage_url, " ve ".join(names[m] for m in missing))
+        raise _guided(full_url(journal.homepage_url), " ve ".join(names[m] for m in missing))
     year = known["founded_year"]
     if FOUNDED in wanted and year and data_year and data_year - year < MIN_JOURNAL_AGE_YEARS:
         item.note = f"Dergi {year} yılında başlamış: {data_year} için 5 yıl koşulu sağlanmıyor."
